@@ -79,6 +79,16 @@ func RegisterUserRoutes(
 			}
 		}
 
+		enterprise := authenticated.Group("/enterprise")
+		{
+			enterprise.GET("", h.APIKey.EnterpriseDashboard)
+			enterprise.POST("", h.APIKey.CreateEnterprise)
+			enterprise.POST("/invites", h.APIKey.CreateEnterpriseInvite)
+			enterprise.POST("/invites/accept", h.APIKey.AcceptEnterpriseInvite)
+			enterprise.PUT("/members/:id", h.APIKey.SetEnterpriseMemberStatus)
+			enterprise.PUT("/groups/:id", h.APIKey.SetEnterpriseGroup)
+		}
+
 		// API Key管理
 		keys := authenticated.Group("/keys")
 		{

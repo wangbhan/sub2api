@@ -172,6 +172,9 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 }
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
+	if cmd.EnterpriseID != 0 && (cmd.PayerUserID <= 0 || cmd.SubscriptionID != nil || cmd.SubscriptionCost != 0) {
+		return service.ErrEnterpriseAccess
+	}
 	if cmd.SubscriptionCost > 0 && cmd.SubscriptionID != nil {
 		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost); err != nil {
 			return err
@@ -179,7 +182,14 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		payerID := cmd.UserID
+		if cmd.EnterpriseID != 0 {
+			if err := insertEnterpriseUsageCharge(ctx, tx, cmd); err != nil {
+				return err
+			}
+			payerID = cmd.PayerUserID
+		}
+		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, payerID, cmd.BalanceCost)
 		if err != nil {
 			return err
 		}
@@ -212,6 +222,15 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	return nil
+}
+
+func insertEnterpriseUsageCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
+	const query = `INSERT INTO enterprise_usage_charges (enterprise_id, payer_user_id, actor_user_id, api_key_id, request_id, model, cost_usd)
+	SELECT e.id, e.owner_user_id, ek.user_id, ek.api_key_id, $5, $6, $7
+	FROM enterprise_api_keys ek JOIN enterprises e ON e.id = ek.enterprise_id
+	WHERE e.id = $1 AND e.owner_user_id = $2 AND ek.user_id = $3 AND ek.api_key_id = $4`
+	result, err := tx.ExecContext(ctx, query, cmd.EnterpriseID, cmd.PayerUserID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, cmd.Model, cmd.BalanceCost)
+	return requireEnterpriseRow(result, err, service.ErrEnterpriseAccess)
 }
 
 func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscriptionID int64, costUSD float64) error {

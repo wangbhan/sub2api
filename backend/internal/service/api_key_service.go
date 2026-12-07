@@ -217,6 +217,7 @@ type APIKeyAuthCacheInvalidator interface {
 type CreateAPIKeyRequest struct {
 	Name        string   `json:"name"`
 	GroupID     *int64   `json:"group_id"`
+	Enterprise  bool     `json:"enterprise,omitempty"`
 	CustomKey   *string  `json:"custom_key"`   // 可选的自定义key
 	IPWhitelist []string `json:"ip_whitelist"` // IP 白名单
 	IPBlacklist []string `json:"ip_blacklist"` // IP 黑名单
@@ -496,6 +497,14 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	if err := validateCreateAPIKeyRequest(req); err != nil {
 		return nil, err
 	}
+	if req.Enterprise {
+		if _, err := s.enterpriseRepository(); err != nil {
+			return nil, err
+		}
+		if req.GroupID == nil || req.CustomKey != nil {
+			return nil, ErrEnterpriseInput
+		}
+	}
 	// 验证用户存在
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
@@ -517,7 +526,7 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	}
 
 	// 验证分组权限（如果指定了分组）
-	if req.GroupID != nil {
+	if req.GroupID != nil && !req.Enterprise {
 		group, err := s.groupRepo.GetByID(ctx, *req.GroupID)
 		if err != nil {
 			return nil, fmt.Errorf("get group: %w", err)
@@ -532,7 +541,13 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	var key string
 
 	// 判断是否使用自定义Key
-	if req.CustomKey != nil && *req.CustomKey != "" {
+	if req.Enterprise {
+		var secret [32]byte
+		if _, err := rand.Read(secret[:]); err != nil {
+			return nil, err
+		}
+		key = enterpriseKeyPrefix + hex.EncodeToString(secret[:])
+	} else if req.CustomKey != nil && *req.CustomKey != "" {
 		// 检查限流（仅对自定义key进行限流）
 		if err := s.checkAPIKeyRateLimit(ctx, userID); err != nil {
 			return nil, err
@@ -561,6 +576,9 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		key, err = s.GenerateKey()
 		if err != nil {
 			return nil, fmt.Errorf("generate key: %w", err)
+		}
+		if strings.HasPrefix(key, enterpriseKeyPrefix) {
+			return nil, ErrEnterpriseInput
 		}
 	}
 
@@ -749,7 +767,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
-			return apiKey, nil
+			return s.resolveKeyPayer(ctx, apiKey)
 		}
 	}
 
@@ -766,7 +784,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
-			return apiKey, nil
+			return s.resolveKeyPayer(ctx, apiKey)
 		}
 	} else {
 		entry, err := s.loadAuthCacheEntry(ctx, key, cacheKey)
@@ -778,7 +796,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
 			s.compileAPIKeyIPRules(apiKey)
-			return apiKey, nil
+			return s.resolveKeyPayer(ctx, apiKey)
 		}
 	}
 
@@ -788,7 +806,7 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 	}
 	apiKey.Key = key
 	s.compileAPIKeyIPRules(apiKey)
-	return apiKey, nil
+	return s.resolveKeyPayer(ctx, apiKey)
 }
 
 // Update 更新API Key
@@ -833,7 +851,11 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		fields.Name = true
 	}
 
-	if req.GroupID != nil {
+	if req.GroupID != nil && apiKey.IsEnterpriseKey() {
+		if apiKey.GroupID == nil || *req.GroupID != *apiKey.GroupID {
+			return nil, ErrGroupNotAllowed
+		}
+	} else if req.GroupID != nil {
 		// 验证分组权限
 		user, err := s.userRepo.GetByID(ctx, userID)
 		if err != nil {

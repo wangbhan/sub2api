@@ -23,6 +23,8 @@ type UsageBillingCommand struct {
 	RequestPayloadHash string
 
 	UserID              int64
+	EnterpriseID        int64
+	PayerUserID         int64
 	AccountID           int64
 	SubscriptionID      *int64
 	AccountType         string
@@ -136,6 +138,9 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	)
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash
+	}
+	if c.EnterpriseID != 0 {
+		raw += fmt.Sprintf("|enterprise:%d:%d", c.EnterpriseID, c.PayerUserID)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

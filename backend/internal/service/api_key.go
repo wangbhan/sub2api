@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
@@ -46,6 +47,8 @@ type APIKey struct {
 	User                *User
 	Group               *Group
 	CurrentConcurrency  int
+	EnterpriseID        int64
+	Payer               *User
 
 	// Quota fields
 	Quota     float64    // Quota limit in USD (0 = unlimited)
@@ -62,6 +65,19 @@ type APIKey struct {
 	Window5hStart *time.Time // Start of current 5h window
 	Window1dStart *time.Time // Start of current 1d window
 	Window7dStart *time.Time // Start of current 7d window
+}
+
+const enterpriseKeyPrefix = "sk-ent.v1."
+
+func (k *APIKey) IsEnterpriseKey() bool {
+	return k != nil && (k.EnterpriseID != 0 || strings.HasPrefix(k.Key, enterpriseKeyPrefix))
+}
+
+func (k *APIKey) BillingUser() *User {
+	if k.Payer != nil {
+		return k.Payer
+	}
+	return k.User
 }
 
 func (k *APIKey) IsActive() bool {

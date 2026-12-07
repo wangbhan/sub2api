@@ -144,6 +144,7 @@
           <template #cell-name="{ value, row }">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <span v-if="row.enterprise" class="text-xs text-gray-500 dark:text-gray-400">{{ t('enterprise.title') }}</span>
               <Icon
                 v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0"
                 name="shield"
@@ -159,8 +160,9 @@
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
                 @click="openGroupSelector(row)"
+                :disabled="row.enterprise"
                 class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
-                :title="t('keys.clickToChangeGroup')"
+                :title="t(row.enterprise ? 'enterprise.title' : 'keys.clickToChangeGroup')"
               >
                 <GroupBadge
                   v-if="row.group"
@@ -177,8 +179,9 @@
                 <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{
                   t('keys.noGroup')
                 }}</span>
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
+                <span v-if="!row.enterprise" class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
+                  v-if="!row.enterprise"
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
                   fill="none"
                   stroke="currentColor"
@@ -544,7 +547,11 @@
           </p>
         </fieldset>
 
-        <div>
+        <div v-if="showEditModal && selectedKey?.enterprise">
+          <label class="input-label">{{ t('keys.groupLabel') }}</label>
+          <p class="py-2 text-sm">{{ selectedKey.group?.name ?? t('keys.noGroup') }}</p>
+        </div>
+        <div v-else>
           <label class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
           <Select
             :key="showEditModal ? 'edit' : createProvider"
@@ -1821,7 +1828,7 @@ const confirmDelete = (key: ApiKey) => {
 
 const handleSubmit = async () => {
   // Validate group_id is required
-  if (formData.value.group_id === null) {
+  if (formData.value.group_id === null && !(showEditModal.value && selectedKey.value?.enterprise)) {
     appStore.showError(t('keys.groupRequired'))
     return
   }
@@ -1878,7 +1885,7 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        group_id: formData.value.group_id,
+        group_id: selectedKey.value.enterprise ? undefined : formData.value.group_id,
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,

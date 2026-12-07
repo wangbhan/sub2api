@@ -758,7 +758,14 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	// 判断计费模式
 	isSubscriptionMode := group != nil && group.IsSubscriptionType() && subscription != nil
 
-	if isSubscriptionMode {
+	if apiKey.IsEnterpriseKey() {
+		if apiKey.Payer == nil || isSubscriptionMode {
+			return ErrEnterpriseAccess
+		}
+		if err := s.checkBalanceEligibility(ctx, apiKey.Payer.ID); err != nil {
+			return err
+		}
+	} else if isSubscriptionMode {
 		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil {
 			return err
 		}

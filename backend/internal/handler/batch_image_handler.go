@@ -29,6 +29,10 @@ func NewBatchImageHandler(service *service.BatchImagePublicService, download *se
 }
 
 func (h *BatchImageHandler) Submit(c *gin.Context) {
+	if apiKey, ok := middleware.GetAPIKeyFromContext(c); ok && apiKey.IsEnterpriseKey() {
+		batchImageError(c, infraerrors.Forbidden("ENTERPRISE_BATCH_IMAGE_UNAVAILABLE", "Batch images do not support enterprise billing"))
+		return
+	}
 	var req service.BatchImageSubmitRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		batchImageError(c, service.ErrBatchImageInvalidItems)

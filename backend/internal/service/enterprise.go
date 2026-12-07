@@ -1,0 +1,172 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+var (
+	ErrEnterpriseUnavailable = infraerrors.Forbidden("ENTERPRISE_UNAVAILABLE", "Enterprise billing is unavailable")
+	ErrEnterpriseAccess      = infraerrors.Forbidden("ENTERPRISE_ACCESS_DENIED", "Enterprise access is not available")
+	ErrEnterpriseMembership  = infraerrors.Conflict("ENTERPRISE_MEMBERSHIP_EXISTS", "Account already belongs to an enterprise")
+	ErrEnterpriseInvite      = infraerrors.BadRequest("ENTERPRISE_INVALID_INVITE", "Invitation is invalid, expired, or intended for a different account")
+	ErrEnterpriseInput       = infraerrors.BadRequest("ENTERPRISE_INVALID_INPUT", "Invalid enterprise settings")
+)
+
+type EnterpriseInfo struct {
+	ID          int64    `json:"id"`
+	OwnerUserID int64    `json:"owner_user_id"`
+	Name        string   `json:"name"`
+	IsOwner     bool     `json:"is_owner"`
+	Status      string   `json:"status"`
+	Balance     *float64 `json:"balance,omitempty"`
+}
+
+type EnterpriseMember struct {
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+	Email  string `json:"email"`
+	Status string `json:"status"`
+}
+
+type EnterpriseGroup struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+	Enabled  bool   `json:"enabled"`
+	Eligible bool   `json:"eligible"`
+}
+
+type EnterpriseCharge struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Model     string    `json:"model"`
+	Cost      float64   `json:"cost_usd"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type EnterpriseUsageTotal struct {
+	UserID   int64   `json:"user_id"`
+	Requests int64   `json:"requests"`
+	Cost     float64 `json:"cost_usd"`
+}
+
+type EnterpriseDashboard struct {
+	Enterprise *EnterpriseInfo        `json:"enterprise"`
+	Members    []EnterpriseMember     `json:"members"`
+	Groups     []EnterpriseGroup      `json:"groups"`
+	Totals     []EnterpriseUsageTotal `json:"totals"`
+	Charges    []EnterpriseCharge     `json:"charges"`
+}
+
+type EnterpriseRepository interface {
+	CreateEnterprise(context.Context, int64, string) error
+	GetEnterpriseDashboard(context.Context, int64, int64) (*EnterpriseDashboard, error)
+	CreateEnterpriseInvite(context.Context, int64, string, string, time.Time) error
+	AcceptEnterpriseInvite(context.Context, int64, string) error
+	SetEnterpriseMemberStatus(context.Context, int64, int64, string) error
+	SetEnterpriseGroup(context.Context, int64, int64, bool) error
+	ResolveEnterprisePayer(context.Context, *APIKey) (*User, error)
+}
+
+func (s *APIKeyService) enterpriseRepository() (EnterpriseRepository, error) {
+	repo, ok := s.apiKeyRepo.(EnterpriseRepository)
+	if !ok || s.cfg == nil || s.cfg.RunMode == config.RunModeSimple {
+		return nil, ErrEnterpriseUnavailable
+	}
+	return repo, nil
+}
+
+func (s *APIKeyService) CreateEnterprise(ctx context.Context, userID int64, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 {
+		return ErrEnterpriseInput
+	}
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.CreateEnterprise(ctx, userID, name)
+}
+
+func (s *APIKeyService) EnterpriseDashboard(ctx context.Context, userID, before int64) (*EnterpriseDashboard, error) {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return nil, err
+	}
+	return repo.GetEnterpriseDashboard(ctx, userID, before)
+}
+
+func (s *APIKeyService) CreateEnterpriseInvite(ctx context.Context, userID int64, email string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 255 {
+		return "", ErrEnterpriseInput
+	}
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return "", err
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(secret[:])
+	if err := repo.CreateEnterpriseInvite(ctx, userID, email, HashUsageRequestPayload(secret[:]), time.Now().Add(72*time.Hour)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func (s *APIKeyService) AcceptEnterpriseInvite(ctx context.Context, userID int64, token string) error {
+	secret, err := hex.DecodeString(strings.TrimSpace(token))
+	if err != nil || len(secret) != 32 {
+		return ErrEnterpriseInvite
+	}
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.AcceptEnterpriseInvite(ctx, userID, HashUsageRequestPayload(secret))
+}
+
+func (s *APIKeyService) SetEnterpriseMemberStatus(ctx context.Context, userID, memberID int64, status string) error {
+	if status != StatusActive && status != "disabled" && status != "removed" {
+		return ErrEnterpriseInput
+	}
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.SetEnterpriseMemberStatus(ctx, userID, memberID, status)
+}
+
+func (s *APIKeyService) SetEnterpriseGroup(ctx context.Context, userID, groupID int64, enabled bool) error {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.SetEnterpriseGroup(ctx, userID, groupID, enabled)
+}
+
+func (s *APIKeyService) resolveKeyPayer(ctx context.Context, key *APIKey) (*APIKey, error) {
+	if !key.IsEnterpriseKey() {
+		return key, nil
+	}
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return nil, err
+	}
+	key.Payer, err = repo.ResolveEnterprisePayer(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return key, nil
+}

@@ -43,7 +43,26 @@ func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
 }
 
 func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) error {
-	builder := r.client.APIKey.Create().
+	if !key.IsEnterpriseKey() {
+		return createAPIKey(ctx, r.client, key)
+	}
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	txCtx := dbent.NewTxContext(ctx, tx)
+	if err := createAPIKey(txCtx, tx.Client(), key); err != nil {
+		return err
+	}
+	if err := r.linkEnterpriseKey(txCtx, tx.Client(), key); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func createAPIKey(ctx context.Context, client *dbent.Client, key *service.APIKey) error {
+	builder := client.APIKey.Create().
 		SetUserID(key.UserID).
 		SetKey(key.Key).
 		SetName(key.Name).

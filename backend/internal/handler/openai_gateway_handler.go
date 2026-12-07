@@ -3098,6 +3098,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if turn == 1 {
 					return nil
 				}
+				if apiKey.IsEnterpriseKey() {
+					currentKey, err := h.apiKeyService.GetByKey(ctx, apiKey.Key)
+					if err != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "enterprise access is not available", err)
+					}
+					if !currentKey.IsActive() || currentKey.IsExpired() || currentKey.IsQuotaExhausted() || currentKey.Payer == nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "enterprise billing check failed", nil)
+					}
+					if err := h.billingCacheService.CheckBillingEligibility(ctx, currentKey.User, currentKey, currentKey.Group, nil, service.QuotaPlatform(ctx, currentKey)); err != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "enterprise billing check failed", err)
+					}
+				}
 				if !gjson.ValidBytes(payload) {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", errors.New("invalid json"))
 				}
