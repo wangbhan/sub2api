@@ -1845,9 +1845,6 @@ func (h *GatewayHandler) usageQuotaLimited(c *gin.Context, ctx context.Context, 
 func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, usageData gin.H, dailyUsage any, modelStats any) {
 	if apiKey.IsEnterpriseKey() {
 		resp := gin.H{"mode": "unrestricted", "isValid": true, "planName": "Enterprise", "unit": "USD"}
-		if apiKey.Payer != nil && apiKey.Payer.ID == subject.UserID {
-			resp["remaining"] = apiKey.Payer.Balance
-		}
 		if usageData != nil {
 			resp["usage"] = usageData
 		}

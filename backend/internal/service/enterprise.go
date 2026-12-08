@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/mail"
 	"strings"
 	"time"
@@ -17,6 +15,7 @@ var (
 	ErrEnterpriseAccess      = infraerrors.Forbidden("ENTERPRISE_ACCESS_DENIED", "Enterprise access is not available")
 	ErrEnterpriseMembership  = infraerrors.Conflict("ENTERPRISE_MEMBERSHIP_EXISTS", "Account already belongs to an enterprise")
 	ErrEnterpriseInvite      = infraerrors.BadRequest("ENTERPRISE_INVALID_INVITE", "Invitation is invalid, expired, or intended for a different account")
+	ErrEnterpriseInvitee     = infraerrors.NotFound("ENTERPRISE_INVITEE_NOT_FOUND", "No active account matches this email")
 	ErrEnterpriseInput       = infraerrors.BadRequest("ENTERPRISE_INVALID_INPUT", "Invalid enterprise settings")
 )
 
@@ -58,19 +57,34 @@ type EnterpriseUsageTotal struct {
 	Cost     float64 `json:"cost_usd"`
 }
 
+type EnterpriseInvitation struct {
+	ID             int64     `json:"id"`
+	EnterpriseName string    `json:"enterprise_name"`
+	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+type EnterpriseSharedKey struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	GroupName string `json:"group_name"`
+}
+
 type EnterpriseDashboard struct {
-	Enterprise *EnterpriseInfo        `json:"enterprise"`
-	Members    []EnterpriseMember     `json:"members"`
-	Groups     []EnterpriseGroup      `json:"groups"`
-	Totals     []EnterpriseUsageTotal `json:"totals"`
-	Charges    []EnterpriseCharge     `json:"charges"`
+	Enterprise  *EnterpriseInfo        `json:"enterprise"`
+	Members     []EnterpriseMember     `json:"members"`
+	Groups      []EnterpriseGroup      `json:"groups"`
+	Totals      []EnterpriseUsageTotal `json:"totals"`
+	Charges     []EnterpriseCharge     `json:"charges"`
+	Invitations []EnterpriseInvitation `json:"invitations"`
+	Keys        []EnterpriseSharedKey  `json:"keys"`
 }
 
 type EnterpriseRepository interface {
 	CreateEnterprise(context.Context, int64, string) error
 	GetEnterpriseDashboard(context.Context, int64, int64) (*EnterpriseDashboard, error)
-	CreateEnterpriseInvite(context.Context, int64, string, string, time.Time) error
-	AcceptEnterpriseInvite(context.Context, int64, string) error
+	CreateEnterpriseInvite(context.Context, int64, string) error
+	RespondToEnterpriseInvite(context.Context, int64, int64, bool) error
+	GetEnterpriseKeySecret(context.Context, int64, int64) (string, error)
 	SetEnterpriseMemberStatus(context.Context, int64, int64, string) error
 	SetEnterpriseGroup(context.Context, int64, int64, bool) error
 	ResolveEnterprisePayer(context.Context, *APIKey) (*User, error)
@@ -104,37 +118,33 @@ func (s *APIKeyService) EnterpriseDashboard(ctx context.Context, userID, before 
 	return repo.GetEnterpriseDashboard(ctx, userID, before)
 }
 
-func (s *APIKeyService) CreateEnterpriseInvite(ctx context.Context, userID int64, email string) (string, error) {
+func (s *APIKeyService) CreateEnterpriseInvite(ctx context.Context, userID int64, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > 255 {
-		return "", ErrEnterpriseInput
-	}
-	repo, err := s.enterpriseRepository()
-	if err != nil {
-		return "", err
-	}
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return "", err
-	}
-	token := hex.EncodeToString(secret[:])
-	if err := repo.CreateEnterpriseInvite(ctx, userID, email, HashUsageRequestPayload(secret[:]), time.Now().Add(72*time.Hour)); err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-func (s *APIKeyService) AcceptEnterpriseInvite(ctx context.Context, userID int64, token string) error {
-	secret, err := hex.DecodeString(strings.TrimSpace(token))
-	if err != nil || len(secret) != 32 {
-		return ErrEnterpriseInvite
+		return ErrEnterpriseInput
 	}
 	repo, err := s.enterpriseRepository()
 	if err != nil {
 		return err
 	}
-	return repo.AcceptEnterpriseInvite(ctx, userID, HashUsageRequestPayload(secret))
+	return repo.CreateEnterpriseInvite(ctx, userID, email)
+}
+
+func (s *APIKeyService) RespondToEnterpriseInvite(ctx context.Context, userID, invitationID int64, accept bool) error {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.RespondToEnterpriseInvite(ctx, userID, invitationID, accept)
+}
+
+func (s *APIKeyService) GetEnterpriseKeySecret(ctx context.Context, userID, keyID int64) (string, error) {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return "", err
+	}
+	return repo.GetEnterpriseKeySecret(ctx, userID, keyID)
 }
 
 func (s *APIKeyService) SetEnterpriseMemberStatus(ctx context.Context, userID, memberID int64, status string) error {

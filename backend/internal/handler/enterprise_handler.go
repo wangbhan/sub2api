@@ -40,20 +40,32 @@ func (h *APIKeyHandler) CreateEnterpriseInvite(c *gin.Context) {
 		if err := c.ShouldBindJSON(&req); err != nil {
 			return nil, service.ErrEnterpriseInput
 		}
-		token, err := h.apiKeyService.CreateEnterpriseInvite(ctx, userID, req.Email)
-		return gin.H{"token": token}, err
+		return nil, h.apiKeyService.CreateEnterpriseInvite(ctx, userID, req.Email)
 	})
 }
 
-func (h *APIKeyHandler) AcceptEnterpriseInvite(c *gin.Context) {
+func (h *APIKeyHandler) RespondToEnterpriseInvite(c *gin.Context) {
 	withEnterpriseSubject(c, func(ctx context.Context, userID int64) (any, error) {
 		var req struct {
-			Token string `json:"token" binding:"required"`
+			Accept *bool `json:"accept" binding:"required"`
 		}
-		if err := c.ShouldBindJSON(&req); err != nil {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil || id <= 0 || c.ShouldBindJSON(&req) != nil {
 			return nil, service.ErrEnterpriseInvite
 		}
-		return nil, h.apiKeyService.AcceptEnterpriseInvite(ctx, userID, req.Token)
+		return nil, h.apiKeyService.RespondToEnterpriseInvite(ctx, userID, id, *req.Accept)
+	})
+}
+
+func (h *APIKeyHandler) EnterpriseKeySecret(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	withEnterpriseSubject(c, func(ctx context.Context, userID int64) (any, error) {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, service.ErrEnterpriseInput
+		}
+		key, err := h.apiKeyService.GetEnterpriseKeySecret(ctx, userID, id)
+		return gin.H{"key": key}, err
 	})
 }
 

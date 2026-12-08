@@ -16,6 +16,8 @@ export interface EnterpriseDashboard {
   groups: { id: number; name: string; platform: string; enabled: boolean; eligible: boolean }[]
   totals: { user_id: number; requests: number; cost_usd: number }[]
   charges: { id: number; user_id: number; model: string; cost_usd: number; created_at: string }[]
+  invitations: { id: number; enterprise_name: string; expires_at: string }[]
+  keys: { id: number; name: string; group_name: string }[]
 }
 
 export const enterpriseAPI = {
@@ -27,11 +29,10 @@ export const enterpriseAPI = {
     await apiClient.post('/enterprise', { name })
   },
   async invite(email: string) {
-    const { data } = await apiClient.post<{ token: string }>('/enterprise/invites', { email })
-    return data.token
+    await apiClient.post('/enterprise/invites', { email })
   },
-  async accept(token: string) {
-    await apiClient.post('/enterprise/invites/accept', { token })
+  async respondToInvite(id: number, accept: boolean) {
+    await apiClient.post(`/enterprise/invites/${id}/respond`, { accept })
   },
   async setMemberStatus(id: number, status: MemberStatus) {
     await apiClient.put(`/enterprise/members/${id}`, { status })
@@ -41,7 +42,10 @@ export const enterpriseAPI = {
   },
   async createKey(name: string, groupID: number) {
     const payload: CreateApiKeyRequest = { name, group_id: groupID, enterprise: true }
-    const { data } = await apiClient.post<ApiKey>('/keys', payload)
+    await apiClient.post<ApiKey>('/keys', payload)
+  },
+  async revealKey(id: number) {
+    const { data } = await apiClient.get<{ key: string }>(`/enterprise/keys/${id}/secret`)
     return data.key
   },
 }

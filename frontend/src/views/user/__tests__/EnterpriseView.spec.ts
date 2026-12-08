@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EnterpriseDashboard } from '@/api/enterprise'
 import EnterpriseView from '../EnterpriseView.vue'
 
-const { dashboard, createKey, setMemberStatus } = vi.hoisted(() => ({
+const { dashboard, createKey, setMemberStatus, respondToInvite, revealKey } = vi.hoisted(() => ({
   dashboard: vi.fn(),
   createKey: vi.fn(),
   setMemberStatus: vi.fn(),
+  respondToInvite: vi.fn(),
+  revealKey: vi.fn(),
 }))
 
-vi.mock('@/api/enterprise', () => ({ enterpriseAPI: { dashboard, createKey, setMemberStatus } }))
+vi.mock('@/api/enterprise', () => ({ enterpriseAPI: { dashboard, createKey, setMemberStatus, respondToInvite, revealKey } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
@@ -17,7 +19,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 
 const company = { id: 1, owner_user_id: 2, name: 'Team', status: 'active' } as const
 
 function makeDashboard(overrides: Partial<EnterpriseDashboard>): EnterpriseDashboard {
-  return { enterprise: null, members: [], groups: [], totals: [], charges: [], ...overrides }
+  return { enterprise: null, members: [], groups: [], totals: [], charges: [], invitations: [], keys: [], ...overrides }
 }
 
 function mountPage() {
@@ -27,22 +29,36 @@ function mountPage() {
 describe('EnterpriseView', () => {
   beforeEach(() => vi.resetAllMocks())
 
-  it('lets a member create an enterprise key without exposing the owner balance or roster', async () => {
+  it('lets a member reveal shared keys while keeping management actions private', async () => {
     dashboard.mockResolvedValue(makeDashboard({
       enterprise: { ...company, is_owner: false },
-      groups: [{ id: 4, name: 'Public Model', platform: 'openai', enabled: true, eligible: true }],
+      keys: [{ id: 4, name: 'Shared key', group_name: 'Public Models' }],
     }))
-    createKey.mockResolvedValue('enterprise-credential')
+    revealKey.mockResolvedValue('enterprise-credential')
     const view = mountPage()
     await flushPromises()
     expect(view.text()).not.toContain('enterprise.sharedBalance')
     expect(view.text()).not.toContain('enterprise.members')
-    await view.get('#enterprise-key-name').setValue('Member key')
-    await view.get('#enterprise-key-group').setValue('4')
-    await view.get('#enterprise-key-group').element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    expect(view.find('#enterprise-key-name').exists()).toBe(false)
+    expect(revealKey).not.toHaveBeenCalled()
+    await view.findAll('button').find(button => button.text() === 'enterprise.revealKey')!.trigger('click')
     await flushPromises()
-    expect(createKey).toHaveBeenCalledWith('Member key', 4)
-    expect(view.get('#enterprise-new-key').attributes('type')).toBe('password')
+    expect(revealKey).toHaveBeenCalledWith(4)
+    expect((view.get('input[readonly]').element as HTMLInputElement).value).toBe('enterprise-credential')
+  })
+
+  it('joins only after the invitee confirms the pending invitation', async () => {
+    dashboard.mockResolvedValueOnce(makeDashboard({
+      invitations: [{ id: 3, enterprise_name: 'Team', expires_at: '2026-12-10T00:00:00Z' }],
+    })).mockResolvedValueOnce(makeDashboard({ enterprise: { ...company, is_owner: false } }))
+    const view = mountPage()
+    await flushPromises()
+    expect(view.text()).toContain('Team')
+    expect(respondToInvite).not.toHaveBeenCalled()
+    await view.findAll('button').find(button => button.text() === 'enterprise.join')!.trigger('click')
+    await flushPromises()
+    expect(respondToInvite).toHaveBeenCalledWith(3, true)
+    expect(view.text()).toContain('enterprise.sharedKeys')
   })
 
   it('lets the owner suspend a member and reloads the dashboard', async () => {

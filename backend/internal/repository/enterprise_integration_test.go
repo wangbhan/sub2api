@@ -28,30 +28,49 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NoError(t, repo.CreateEnterprise(ctx, owner.ID, "Enterprise"))
 	require.ErrorIs(t, repo.SetEnterpriseGroup(ctx, owner.ID, subscription.ID, true), service.ErrEnterpriseAccess)
 	require.NoError(t, repo.SetEnterpriseGroup(ctx, owner.ID, group.ID, true))
-	invite := func(member *service.User) {
-		hash := uuid.NewString()
-		require.NoError(t, repo.CreateEnterpriseInvite(ctx, owner.ID, member.Email, hash, time.Now().Add(time.Hour)))
-		require.ErrorIs(t, repo.AcceptEnterpriseInvite(ctx, owner.ID, hash), service.ErrEnterpriseInvite)
-		require.NoError(t, repo.AcceptEnterpriseInvite(ctx, member.ID, hash))
-		require.ErrorIs(t, repo.AcceptEnterpriseInvite(ctx, member.ID, hash), service.ErrEnterpriseInvite)
+	require.ErrorIs(t, repo.CreateEnterpriseInvite(ctx, owner.ID, "missing@example.com"), service.ErrEnterpriseInvitee)
+	require.ErrorIs(t, repo.CreateEnterpriseInvite(ctx, first.ID, second.Email), service.ErrEnterpriseAccess)
+	invite := func(member *service.User) int64 {
+		require.NoError(t, repo.CreateEnterpriseInvite(ctx, owner.ID, member.Email))
+		require.NoError(t, repo.CreateEnterpriseInvite(ctx, owner.ID, member.Email))
+		view, err := repo.GetEnterpriseDashboard(ctx, member.ID, 0)
+		require.NoError(t, err)
+		require.Nil(t, view.Enterprise)
+		require.Len(t, view.Invitations, 1)
+		return view.Invitations[0].ID
 	}
-	invite(first)
-	invite(second)
+	firstInvite := invite(first)
+	require.ErrorIs(t, repo.RespondToEnterpriseInvite(ctx, second.ID, firstInvite, true), service.ErrEnterpriseInvite)
+	require.NoError(t, repo.RespondToEnterpriseInvite(ctx, first.ID, firstInvite, true))
+	require.ErrorIs(t, repo.RespondToEnterpriseInvite(ctx, first.ID, firstInvite, true), service.ErrEnterpriseInvite)
+	secondInvite := invite(second)
+	require.NoError(t, repo.RespondToEnterpriseInvite(ctx, second.ID, secondInvite, false))
+	require.ErrorIs(t, repo.RespondToEnterpriseInvite(ctx, second.ID, secondInvite, true), service.ErrEnterpriseInvite)
+	require.NoError(t, repo.RespondToEnterpriseInvite(ctx, second.ID, invite(second), true))
 	require.ErrorIs(t, repo.CreateEnterprise(ctx, first.ID, "Other"), service.ErrEnterpriseMembership)
 	require.ErrorIs(t, repo.SetEnterpriseGroup(ctx, first.ID, group.ID, false), service.ErrEnterpriseAccess)
 
-	createKey := func(member *service.User) *service.APIKey {
-		key := &service.APIKey{
+	newKey := func(member *service.User) *service.APIKey {
+		return &service.APIKey{
 			Key: "sk-ent.v1." + uuid.NewString(), Name: "enterprise", GroupID: &group.ID,
 			UserID: member.ID, Status: service.StatusActive, Group: group,
 		}
+	}
+	require.ErrorIs(t, repo.Create(ctx, newKey(first)), service.ErrEnterpriseAccess)
+	createKey := func() *service.APIKey {
+		key := newKey(owner)
 		require.NoError(t, repo.Create(ctx, key))
 		payer, err := repo.ResolveEnterprisePayer(ctx, key)
 		require.NoError(t, err)
 		require.Equal(t, owner.ID, payer.ID)
 		return key
 	}
-	firstKey, secondKey := createKey(first), createKey(second)
+	firstKey, secondKey := createKey(), createKey()
+	secret, err := repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
+	require.NoError(t, err)
+	require.Equal(t, firstKey.Key, secret)
+	_, err = repo.GetEnterpriseKeySecret(ctx, createUser(0).ID, firstKey.ID)
+	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
 	command := func(key *service.APIKey, cost float64) *service.UsageBillingCommand {
 		return &service.UsageBillingCommand{
 			RequestID: uuid.NewString(), APIKeyID: key.ID, UserID: key.UserID,
@@ -74,7 +93,8 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 
 	ownerView, err := repo.GetEnterpriseDashboard(ctx, owner.ID, 0)
 	require.NoError(t, err)
-	require.Len(t, ownerView.Totals, 2)
+	require.Len(t, ownerView.Totals, 1)
+	require.Equal(t, owner.ID, ownerView.Totals[0].UserID)
 	require.Len(t, ownerView.Charges, 2)
 	require.NotNil(t, ownerView.Enterprise.Balance)
 	require.InDelta(t, 80, *ownerView.Enterprise.Balance, 0.000001)
@@ -82,8 +102,9 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, firstView.Enterprise.Balance)
 	require.Empty(t, firstView.Members)
-	require.Len(t, firstView.Charges, 1)
-	require.Equal(t, first.ID, firstView.Charges[0].UserID)
+	require.Empty(t, firstView.Charges)
+	require.Empty(t, firstView.Groups)
+	require.Len(t, firstView.Keys, 2)
 	uncharged, err := client.User.Get(ctx, first.ID)
 	require.NoError(t, err)
 	require.Equal(t, 10.0, uncharged.Balance)
@@ -96,13 +117,14 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NotZero(t, firstMembership)
 	require.ErrorIs(t, repo.SetEnterpriseMemberStatus(ctx, second.ID, firstMembership, "disabled"), service.ErrEnterpriseAccess)
 	require.NoError(t, repo.SetEnterpriseMemberStatus(ctx, owner.ID, firstMembership, "disabled"))
-	_, err = repo.ResolveEnterprisePayer(ctx, firstKey)
+	_, err = repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
 	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
+	_, err = repo.ResolveEnterprisePayer(ctx, firstKey)
+	require.NoError(t, err)
 	_, err = billing.Apply(ctx, command(firstKey, 1))
 	require.NoError(t, err)
 	require.NoError(t, repo.SetEnterpriseMemberStatus(ctx, owner.ID, firstMembership, "removed"))
-	invite(first)
-	_, err = repo.ResolveEnterprisePayer(ctx, firstKey)
+	_, err = repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
 	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
 
 	t.Run("dashboard reads one billing snapshot", func(t *testing.T) {
