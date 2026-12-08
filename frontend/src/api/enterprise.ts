@@ -124,8 +124,8 @@ export const enterpriseAPI = {
     const { data } = await apiClient.get<{ key: string }>(`/enterprise/keys/${id}/secret`)
     return data.key
   },
-  async receivedKeys() {
-    const { data } = await apiClient.get<EnterpriseSharedKey[]>('/enterprise/keys')
+  async receivedKeys(signal?: AbortSignal) {
+    const { data } = await apiClient.get<EnterpriseSharedKey[]>('/enterprise/keys', { signal })
     return data
   },
 }

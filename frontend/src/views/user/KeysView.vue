@@ -493,7 +493,19 @@
       width="normal"
       @close="closeModals"
     >
-      <form id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
+      <fieldset v-if="showCreateModal && !authStore.isSimpleMode" class="mb-5">
+        <legend class="input-label">{{ t('enterprise.keyBillingSource') }}</legend>
+        <div class="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
+          <label v-for="source in billingSources" :key="source.value" class="cursor-pointer">
+            <input v-model="keyBillingSource" type="radio" name="key-billing-source" :value="source.value" class="peer sr-only" />
+            <span class="block rounded-md px-3 py-1.5 text-sm text-gray-600 peer-checked:bg-white peer-checked:text-gray-900 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 dark:text-gray-300 dark:peer-checked:bg-dark-500 dark:peer-checked:text-white">
+              {{ t(source.label) }}
+            </span>
+          </label>
+        </div>
+      </fieldset>
+      <EnterpriseKeyPicker v-if="showEnterpriseKeyPicker" />
+      <form v-else id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
         <div>
           <label class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
@@ -1012,6 +1024,7 @@
             {{ t('common.cancel') }}
           </button>
           <button
+            v-if="!showEnterpriseKeyPicker"
             form="key-form"
             type="submit"
             :disabled="submitting"
@@ -1227,6 +1240,7 @@
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
+	import { useAuthStore } from '@/stores/auth'
 	import { useOnboardingStore } from '@/stores/onboarding'
 	import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -1236,6 +1250,7 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import EnterpriseKeyPicker from '@/components/keys/EnterpriseKeyPicker.vue'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1284,6 +1299,7 @@ interface GroupOption {
 }
 
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 
@@ -1423,6 +1439,14 @@ const filterStatus = ref('')
 const filterGroupId = ref<string | number>('')
 
 const showCreateModal = ref(false)
+const billingSources = [
+  { value: 'personal', label: 'enterprise.personalBilling' },
+  { value: 'enterprise', label: 'enterprise.enterpriseBilling' },
+] as const
+const keyBillingSource = ref<(typeof billingSources)[number]['value']>('personal')
+const showEnterpriseKeyPicker = computed(() =>
+  showCreateModal.value && !authStore.isSimpleMode && keyBillingSource.value === 'enterprise'
+)
 const showEditModal = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
@@ -1958,6 +1982,7 @@ const handleDelete = async () => {
 
 const closeModals = () => {
   showCreateModal.value = false
+  keyBillingSource.value = 'personal'
   showEditModal.value = false
   selectedKey.value = null
   formData.value = {

@@ -4,7 +4,12 @@ import { nextTick } from 'vue'
 
 import type { ApiKey } from '@/types'
 import { keysAPI } from '@/api'
+import { enterpriseAPI } from '@/api/enterprise'
 import KeysView from '../KeysView.vue'
+
+vi.mock('@/api/enterprise', () => ({
+  enterpriseAPI: { receivedKeys: vi.fn(), revealKey: vi.fn() },
+}))
 
 const {
   listKeys,
@@ -76,6 +81,10 @@ vi.mock('@/api', () => ({
     getAvailable: getAvailableGroups,
     getUserGroupRates,
   },
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ isSimpleMode: false }),
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -276,6 +285,8 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(enterpriseAPI.receivedKeys).mockReset().mockResolvedValue([])
+    vi.mocked(enterpriseAPI.revealKey).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -298,6 +309,29 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('offers a shared enterprise credential without creating a personal key', async () => {
+    vi.mocked(enterpriseAPI.receivedKeys).mockResolvedValue([{ id: 22, name: 'Team credential', group_name: 'Team models' }])
+    vi.mocked(enterpriseAPI.revealKey).mockResolvedValue('team-member-test-credential')
+    const wrapper = await mountView()
+    await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('input[name="key-billing-source"][value="personal"]').element.checked).toBe(true)
+    expect(wrapper.find('#key-form').exists()).toBe(true)
+
+    await wrapper.get('input[name="key-billing-source"][value="enterprise"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Team credential')
+    await getButtonByText(wrapper, 'enterprise.revealKey').trigger('click')
+    await flushPromises()
+    expect(enterpriseAPI.revealKey).toHaveBeenCalledWith(22)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+
+    await wrapper.get('input[name="key-billing-source"][value="personal"]').setValue(true)
+    expect(wrapper.find('#key-form').exists()).toBe(true)
+    expect(wrapper.find('input[readonly]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('imports a shared row into CC Switch without offering management actions', async () => {
