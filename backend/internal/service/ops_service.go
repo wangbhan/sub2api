@@ -709,8 +709,8 @@ func (s *OpsService) ListUserErrorRequests(ctx context.Context, userID int64, fi
 	filter = &f
 	uid := userID
 	filter.UserID = &uid
-	// APIKeyID 透传：保留 handler 传入的值。安全由 buildOpsErrorLogsWhere 的
-	// "user_id = 自己 AND api_key_id = X" 双重约束保证——传入他人 key 只会得到空集，无泄露。
+	// User-visible billing history excludes errors from another user's shared Key.
+	filter.OwnedKeyOnly = true
 	filter.View = "all"
 	filter.ExcludeCountTokens = true
 	filter.ModelFuzzy = true // 用户端模型过滤走 ILIKE 模糊；管理端不设此字段，保持精确
@@ -774,7 +774,15 @@ func (s *OpsService) GetUserErrorRequestDetail(ctx context.Context, userID, id i
 	if id <= 0 {
 		return nil, infraerrors.BadRequest("OPS_ERROR_INVALID_ID", "invalid error id")
 	}
-	detail, err := s.opsRepo.GetErrorLogByID(ctx, id)
+	var detail *OpsErrorLogDetail
+	var err error
+	if repo, ok := s.opsRepo.(interface {
+		GetOwnedUserErrorLog(context.Context, int64, int64) (*OpsErrorLogDetail, error)
+	}); ok {
+		detail, err = repo.GetOwnedUserErrorLog(ctx, id, userID)
+	} else {
+		detail, err = s.opsRepo.GetErrorLogByID(ctx, id)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.NotFound("OPS_ERROR_NOT_FOUND", "ops error log not found")

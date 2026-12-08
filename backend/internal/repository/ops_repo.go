@@ -395,6 +395,16 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 }
 
 func (r *opsRepository) GetErrorLogByID(ctx context.Context, id int64) (*service.OpsErrorLogDetail, error) {
+	return r.getErrorLog(ctx, "e.id = $1", id)
+}
+
+func (r *opsRepository) GetOwnedUserErrorLog(ctx context.Context, id, userID int64) (*service.OpsErrorLogDetail, error) {
+	return r.getErrorLog(ctx, "e.id = $1 AND e.user_id = $2 AND "+userErrorKeyCondition, id, userID)
+}
+
+const userErrorKeyCondition = "(e.api_key_id IS NULL OR NOT EXISTS (SELECT 1 FROM api_keys usage_key WHERE usage_key.id = e.api_key_id AND usage_key.user_id <> e.user_id))"
+
+func (r *opsRepository) getErrorLog(ctx context.Context, condition string, id int64, scopeArgs ...any) (*service.OpsErrorLogDetail, error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("nil ops repository")
 	}
@@ -455,8 +465,9 @@ LEFT JOIN users u ON e.user_id = u.id
 LEFT JOIN accounts a ON e.account_id = a.id
 LEFT JOIN groups g ON e.group_id = g.id
 LEFT JOIN api_keys ak ON ak.id = e.api_key_id
-WHERE e.id = $1
+WHERE ` + condition + `
 LIMIT 1`
+	args := append([]any{id}, scopeArgs...)
 
 	var out service.OpsErrorLogDetail
 	var statusCode sql.NullInt64
@@ -477,7 +488,7 @@ LIMIT 1`
 	var detailAPIKeyName string
 	var detailAPIKeyDeletedAt sql.NullTime
 
-	err := r.db.QueryRowContext(ctx, q, id).Scan(
+	err := r.db.QueryRowContext(ctx, q, args...).Scan(
 		&out.ID,
 		&out.CreatedAt,
 		&out.Phase,
@@ -1013,6 +1024,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 		args = append(args, *filter.UserID)
 		n := itoa(len(args))
 		clauses = append(clauses, "e.user_id = $"+n)
+		if filter.OwnedKeyOnly {
+			clauses = append(clauses, userErrorKeyCondition)
+		}
 	}
 	if filter.APIKeyID != nil && *filter.APIKeyID > 0 {
 		args = append(args, *filter.APIKeyID)

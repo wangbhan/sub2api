@@ -243,6 +243,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 	return &userUsageFilters{
 		Filters: usagestats.UsageLogFilters{
 			UserID:             subject.UserID,
+			OwnedKeyOnly:       true,
 			APIKeyID:           apiKeyID,
 			GroupID:            groupID,
 			Model:              strings.TrimSpace(c.Query("model")),
@@ -421,15 +422,9 @@ func (h *UsageHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	record, err := h.usageService.GetByID(c.Request.Context(), usageID)
+	record, err := h.usageService.GetOwnedUsageLog(c.Request.Context(), usageID, subject.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)
-		return
-	}
-
-	// 验证所有权
-	if record.UserID != subject.UserID {
-		response.Forbidden(c, "Not authorized to access this record")
 		return
 	}
 
@@ -507,6 +502,8 @@ func (h *UsageHandler) DashboardTrend(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// The homepage still reports all activity, including sponsored requests.
+	parsed.Filters.OwnedKeyOnly = false
 	granularity := c.DefaultQuery("granularity", "day")
 
 	trend, err := h.usageService.GetUsageTrendWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
@@ -536,6 +533,11 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 		response.BadRequest(c, "Invalid model_source, user usage only supports requested")
 		return
 	}
+	ownedKeyOnly, ok := parseBoolQueryWithDefault(c, "owned_key_only", false)
+	if !ok {
+		return
+	}
+	parsed.Filters.OwnedKeyOnly = ownedKeyOnly
 
 	stats, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, usagestats.ModelSourceRequested)
 	if err != nil {

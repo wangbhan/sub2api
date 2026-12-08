@@ -339,6 +339,25 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
+  it('keeps owned enterprise keys and excludes received keys from usage filters', async () => {
+    list.mockResolvedValue({ items: [
+      { id: 1, name: 'personal' },
+      { id: 2, name: 'owned enterprise', enterprise: true },
+      { id: 3, name: 'received enterprise', enterprise: true, read_only: true },
+    ], total: 3, page: 1, pages: 1 })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const select = wrapper.findAllComponents(Select).find((component) =>
+      component.props('options').some((option: SelectOption) => option.label === 'All API Keys')
+    )!
+    expect(select.props('options')).toEqual([
+      { value: null, label: 'All API Keys' },
+      { value: 1, label: 'personal' },
+      { value: 2, label: 'owned enterprise' },
+    ])
+    wrapper.unmount()
+  })
+
   it('does not request another API key page when the user has no keys', async () => {
     list.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 100, pages: 0 })
 

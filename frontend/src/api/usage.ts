@@ -283,6 +283,7 @@ export async function getDashboardModels(params?: {
   api_key_id?: number
   model?: string
   model_source?: 'requested'
+  owned_key_only?: boolean
   group_id?: number
   request_type?: UsageRequestType
   stream?: boolean

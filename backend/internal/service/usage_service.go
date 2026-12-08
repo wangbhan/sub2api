@@ -157,6 +157,17 @@ func (s *UsageService) GetByID(ctx context.Context, id int64) (*UsageLog, error)
 	return log, nil
 }
 
+// GetOwnedUsageLog returns a record from the viewer's own billing history.
+func (s *UsageService) GetOwnedUsageLog(ctx context.Context, id, userID int64) (*UsageLog, error) {
+	repo, ok := s.usageRepo.(interface {
+		GetOwnedUsageLog(context.Context, int64, int64) (*UsageLog, error)
+	})
+	if !ok {
+		return nil, ErrUsageLogNotFound
+	}
+	return repo.GetOwnedUsageLog(ctx, id, userID)
+}
+
 // ListByUser 获取用户的使用日志列表
 func (s *UsageService) ListByUser(ctx context.Context, userID int64, params pagination.PaginationParams) ([]UsageLog, *pagination.PaginationResult, error) {
 	logs, pagination, err := s.usageRepo.ListByUser(ctx, userID, params)

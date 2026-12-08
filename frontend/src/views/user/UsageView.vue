@@ -500,6 +500,7 @@ const loadModelStats = async () => {
     const response = await usageAPI.getDashboardModels({
       ...normalizedFilters.value,
       model_source: 'requested',
+      owned_key_only: true,
     })
     if (seq !== modelStatsReqSeq) return
     requestedModelStats.value = response.models || []
@@ -860,7 +861,7 @@ const loadFilterOptions = async () => {
       loadApiKeys(),
       userGroupsAPI.getAvailable(),
     ])
-    apiKeys.value = keys
+    apiKeys.value = keys.filter((key) => !key.read_only)
     groups.value = availableGroups
   } catch (error) {
     console.error('Failed to load usage filter options:', error)
