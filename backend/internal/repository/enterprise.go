@@ -323,16 +323,16 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 			return nil, err
 		}
 	}
-	const totals = `SELECT actor_user_id, count(*), sum(cost_usd), COALESCE(sum(tokens), 0), is_demo FROM enterprise_usage_charges
-	WHERE enterprise_id = $1 GROUP BY actor_user_id, is_demo ORDER BY is_demo, actor_user_id`
+	const totals = `SELECT actor_user_id, count(*), sum(cost_usd), COALESCE(sum(tokens), 0) FROM enterprise_usage_charges
+	WHERE enterprise_id = $1 AND NOT is_demo GROUP BY actor_user_id ORDER BY actor_user_id`
 	dashboard.Totals, err = readEnterpriseRows(ctx, query, totals, []any{info.ID}, func(rows *sql.Rows, entry *service.EnterpriseUsageTotal) error {
-		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost, &entry.Tokens, &entry.Demo)
+		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost, &entry.Tokens)
 	})
 	if err != nil {
 		return nil, err
 	}
-	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at, is_demo FROM enterprise_usage_charges
-	WHERE enterprise_id = $1 AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT 50`
+	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at FROM enterprise_usage_charges
+	WHERE enterprise_id = $1 AND NOT is_demo AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT 50`
 	dashboard.Charges, err = readEnterpriseRows(ctx, query, charges, []any{info.ID, before}, scanEnterpriseCharge)
 	if err != nil {
 		return nil, err
@@ -345,7 +345,7 @@ func scanEnterpriseMember(rows *sql.Rows, entry *service.EnterpriseMember) error
 }
 
 func scanEnterpriseCharge(rows *sql.Rows, entry *service.EnterpriseCharge) error {
-	return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt, &entry.Demo)
+	return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt)
 }
 
 func requireEnterpriseRow(result sql.Result, err, empty error) error {

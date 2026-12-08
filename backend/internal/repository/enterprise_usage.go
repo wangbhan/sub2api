@@ -39,37 +39,35 @@ func (r *apiKeyRepository) GetEnterpriseUsage(ctx context.Context, ownerID int64
 		return nil, err
 	}
 	const ledger = ` FROM enterprise_usage_charges
-		WHERE enterprise_id = $1 AND ($2::bigint[] IS NULL OR actor_user_id = ANY($2))
+		WHERE enterprise_id = $1 AND NOT is_demo
+		AND ($2::bigint[] IS NULL OR actor_user_id = ANY($2))
 		AND ($3::timestamptz IS NULL OR created_at >= $3)
 		AND ($4::timestamptz IS NULL OR created_at < $4)`
 	args := []any{enterpriseID, pq.Array(filter.UserIDs), filter.Start, filter.End}
-	const totals = `SELECT COALESCE(actor_user_id, 0), is_demo, count(*), sum(cost_usd),
+	const totals = `SELECT COALESCE(actor_user_id, 0), count(*), COALESCE(sum(cost_usd), 0),
 		COALESCE(sum(tokens), 0), count(*) - count(tokens)` + ledger + `
-		GROUP BY GROUPING SETS ((actor_user_id, is_demo), (is_demo)) ORDER BY is_demo, actor_user_id`
+		GROUP BY GROUPING SETS ((actor_user_id), ()) ORDER BY actor_user_id`
 	summaries, err := readEnterpriseRows(ctx, query, totals, args, func(rows *sql.Rows, row *service.EnterpriseMemberUsage) error {
-		return rows.Scan(&row.UserID, &row.Demo, &row.Requests, &row.Cost, &row.Tokens, &row.UnknownTokenRequests)
+		return rows.Scan(&row.UserID, &row.Requests, &row.Cost, &row.Tokens, &row.UnknownTokenRequests)
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range summaries {
-		switch {
-		case row.UserID != 0:
-			page.Totals = append(page.Totals, row)
-		case row.Demo:
-			page.Demo = row.EnterpriseUsageMetrics
-		default:
+		if row.UserID == 0 {
 			page.Actual = row.EnterpriseUsageMetrics
+		} else {
+			page.Totals = append(page.Totals, row)
 		}
 	}
-	page.Total = page.Actual.Requests + page.Demo.Requests
-	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at, is_demo` + ledger + `
+	page.Total = page.Actual.Requests
+	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at` + ledger + `
 		ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6`
 	page.Charges, err = readEnterpriseRows(ctx, query, charges, append(args, filter.Limit, filter.Offset), scanEnterpriseCharge)
 	if err != nil {
 		return nil, err
 	}
-	page.ActualCharts, page.DemoCharts, err = readEnterpriseUsageCharts(ctx, query, ledger, args, filter)
+	page.ActualCharts, err = readEnterpriseUsageCharts(ctx, query, ledger, args, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +80,7 @@ func readEnterpriseUsageCharts(
 	ledger string,
 	args []any,
 	filter service.EnterpriseUsageFilter,
-) (actual, demo service.EnterpriseUsageCharts, err error) {
+) (service.EnterpriseUsageCharts, error) {
 	zone := time.UTC.String()
 	if filter.Timezone != nil && filter.Timezone.String() != "Local" {
 		zone = filter.Timezone.String()
@@ -94,34 +92,30 @@ func readEnterpriseUsageCharts(
 
 	// Each grouping uses the same ledger slice as the totals and details above.
 	chartsQuery := `WITH filtered AS (
-		SELECT is_demo, model, group_id, inbound_endpoint, tokens, cost_usd,
+		SELECT model, group_id, inbound_endpoint, tokens, cost_usd,
 		       date_trunc($6, created_at AT TIME ZONE $5) AS bucket` + ledger + `
 	)
-	SELECT f.is_demo,
-	       CASE WHEN GROUPING(f.model) = 0 THEN 'model'
+	SELECT CASE WHEN GROUPING(f.model) = 0 THEN 'model'
 	            WHEN GROUPING(f.group_id) = 0 THEN 'group'
 	            WHEN GROUPING(f.inbound_endpoint) = 0 THEN 'endpoint'
 	            ELSE 'trend' END AS dimension,
 	       COALESCE(f.model, g.name, f.inbound_endpoint, to_char(f.bucket, $7), '') AS label,
 	       COALESCE(f.group_id, 0), count(*), COALESCE(sum(f.tokens), 0), sum(f.cost_usd)
 	FROM filtered f LEFT JOIN groups g ON g.id = f.group_id
-	GROUP BY f.is_demo, GROUPING SETS ((f.model), (f.group_id, g.name), (f.inbound_endpoint), (f.bucket))
-	ORDER BY f.is_demo, dimension, label, COALESCE(f.group_id, 0)`
+	GROUP BY GROUPING SETS ((f.model), (f.group_id, g.name), (f.inbound_endpoint), (f.bucket))
+	ORDER BY dimension, label, COALESCE(f.group_id, 0)`
 	type chartRow struct {
 		service.EnterpriseUsageChartPoint
-		Demo      bool
 		Dimension string
 	}
 	rows, err := readEnterpriseRows(ctx, query, chartsQuery, append(args, zone, granularity, layout), func(rows *sql.Rows, row *chartRow) error {
-		return rows.Scan(&row.Demo, &row.Dimension, &row.Label, &row.GroupID, &row.Requests, &row.Tokens, &row.Cost)
+		return rows.Scan(&row.Dimension, &row.Label, &row.GroupID, &row.Requests, &row.Tokens, &row.Cost)
 	})
-	actual = emptyEnterpriseUsageCharts()
-	demo = emptyEnterpriseUsageCharts()
+	charts := service.EnterpriseUsageCharts{
+		Models: []service.EnterpriseUsageChartPoint{}, Groups: []service.EnterpriseUsageChartPoint{},
+		Endpoints: []service.EnterpriseUsageChartPoint{}, Trend: []service.EnterpriseUsageChartPoint{},
+	}
 	for _, row := range rows {
-		charts := &actual
-		if row.Demo {
-			charts = &demo
-		}
 		switch row.Dimension {
 		case "model":
 			charts.Models = append(charts.Models, row.EnterpriseUsageChartPoint)
@@ -133,12 +127,5 @@ func readEnterpriseUsageCharts(
 			charts.Trend = append(charts.Trend, row.EnterpriseUsageChartPoint)
 		}
 	}
-	return actual, demo, err
-}
-
-func emptyEnterpriseUsageCharts() service.EnterpriseUsageCharts {
-	return service.EnterpriseUsageCharts{
-		Models: []service.EnterpriseUsageChartPoint{}, Groups: []service.EnterpriseUsageChartPoint{},
-		Endpoints: []service.EnterpriseUsageChartPoint{}, Trend: []service.EnterpriseUsageChartPoint{},
-	}
+	return charts, err
 }

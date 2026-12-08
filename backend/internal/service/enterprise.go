@@ -50,7 +50,6 @@ type EnterpriseCharge struct {
 	Model     string    `json:"model"`
 	Cost      float64   `json:"cost_usd"`
 	Tokens    *int64    `json:"tokens"`
-	Demo      bool      `json:"demo,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -59,7 +58,6 @@ type EnterpriseUsageTotal struct {
 	Requests int64   `json:"requests"`
 	Cost     float64 `json:"cost_usd"`
 	Tokens   int64   `json:"tokens"`
-	Demo     bool    `json:"demo,omitempty"`
 }
 
 type EnterpriseUsageFilter struct {
@@ -81,7 +79,6 @@ type EnterpriseUsageMetrics struct {
 type EnterpriseMemberUsage struct {
 	EnterpriseUsageMetrics
 	UserID int64 `json:"user_id"`
-	Demo   bool  `json:"demo,omitempty"`
 }
 
 type EnterpriseUsagePage struct {
@@ -89,9 +86,7 @@ type EnterpriseUsagePage struct {
 	Members      []EnterpriseMember      `json:"members"`
 	Totals       []EnterpriseMemberUsage `json:"totals"`
 	Actual       EnterpriseUsageMetrics  `json:"actual"`
-	Demo         EnterpriseUsageMetrics  `json:"demo"`
 	ActualCharts EnterpriseUsageCharts   `json:"actual_charts"`
-	DemoCharts   EnterpriseUsageCharts   `json:"demo_charts"`
 	Charges      []EnterpriseCharge      `json:"charges"`
 	Total        int64                   `json:"total"`
 }

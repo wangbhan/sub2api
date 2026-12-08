@@ -23,7 +23,6 @@ interface EnterpriseCharge {
   cost_usd: number
   tokens: number | null
   created_at: string
-  demo?: boolean
 }
 
 interface EnterpriseUsageMetrics {
@@ -51,11 +50,9 @@ interface EnterpriseUsageCharts {
 export interface EnterpriseUsagePage {
   name: string
   members: EnterpriseMember[]
-  totals: (EnterpriseUsageMetrics & { user_id: number; demo?: boolean })[]
+  totals: (EnterpriseUsageMetrics & { user_id: number })[]
   actual: EnterpriseUsageMetrics
-  demo: EnterpriseUsageMetrics
   actual_charts: EnterpriseUsageCharts
-  demo_charts: EnterpriseUsageCharts
   charges: EnterpriseCharge[]
   total: number
 }
@@ -80,7 +77,7 @@ export interface EnterpriseDashboard {
   } | null
   members: EnterpriseMember[]
   groups: { id: number; name: string; platform: string; enabled: boolean; eligible: boolean }[]
-  totals: { user_id: number; requests: number; cost_usd: number; tokens: number; demo?: boolean }[]
+  totals: { user_id: number; requests: number; cost_usd: number; tokens: number }[]
   charges: EnterpriseCharge[]
   invitations: { id: number; enterprise_name: string; expires_at: string }[]
   keys: EnterpriseSharedKey[]

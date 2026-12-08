@@ -55,25 +55,8 @@
           </div>
         </section>
 
-        <p v-if="usage.demo.requests" class="card border-amber-200 p-4 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-300">
-          <strong>{{ t('enterprise.demoUsage') }}</strong>
-          <span class="ml-2 tabular-nums">
-            {{ t('enterprise.demoSummary', {
-              requests: number(usage.demo.requests), tokens: number(usage.demo.tokens), cost: usd(usage.demo.cost_usd),
-            }) }}
-          </span>
-        </p>
-
         <section class="space-y-4" aria-labelledby="enterprise-usage-charts">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="enterprise-usage-charts" class="text-base font-semibold">{{ t('enterprise.usageCharts') }}</h2>
-            <div v-if="usage.demo.requests" class="flex gap-2">
-              <button type="button" class="btn" :class="showDemoCharts ? 'btn-secondary' : 'btn-primary'"
-                :aria-pressed="!showDemoCharts" @click="chartMode = 'actual'">{{ t('enterprise.actualCharts') }}</button>
-              <button type="button" class="btn" :class="showDemoCharts ? 'btn-primary' : 'btn-secondary'"
-                :aria-pressed="showDemoCharts" @click="chartMode = 'demo'">{{ t('enterprise.demoUsage') }}</button>
-            </div>
-          </div>
+          <h2 id="enterprise-usage-charts" class="text-base font-semibold">{{ t('enterprise.usageCharts') }}</h2>
           <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <ModelDistributionChart v-model:metric="modelMetric" :model-stats="modelStats"
               :loading="loading" show-metric-toggle :enable-breakdown="false" :show-account-cost="false" :show-standard-cost="false" />
@@ -87,11 +70,8 @@
 
         <section class="space-y-3">
           <h2 class="text-base font-semibold">{{ t('enterprise.memberTotals') }}</h2>
-          <DataTable :columns="totalColumns" :data="usage.totals" :loading="loading" :row-key="totalRowKey">
-            <template #cell-user_id="{ row }">
-              <span class="break-all">{{ memberName(row.user_id) }}</span>
-              <span v-if="row.demo" class="ml-1 text-xs text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
-            </template>
+          <DataTable :columns="totalColumns" :data="usage.totals" :loading="loading" row-key="user_id">
+            <template #cell-user_id="{ value }"><span class="break-all">{{ memberName(value) }}</span></template>
             <template #cell-tokens="{ row }">
               <span v-if="row.unknown_token_requests === row.requests">—</span>
               <span v-else :title="row.unknown_token_requests ? unknownTokens(row.unknown_token_requests) : undefined">{{ number(row.tokens) }}</span>
@@ -104,10 +84,7 @@
           <h2 class="text-base font-semibold">{{ t('enterprise.usage') }}</h2>
           <DataTable :columns="chargeColumns" :data="usage.charges" :loading="loading" row-key="id">
             <template #cell-user_id="{ value }"><span class="break-all">{{ memberName(value) }}</span></template>
-            <template #cell-model="{ row }">
-              <span class="break-all">{{ row.model }}</span>
-              <span v-if="row.demo" class="ml-1 text-xs text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
-            </template>
+            <template #cell-model="{ value }"><span class="break-all">{{ value }}</span></template>
             <template #empty><p class="text-sm text-gray-500">{{ t('enterprise.noUsage') }}</p></template>
           </DataTable>
           <Pagination v-if="usage.total" :page="page" :total="usage.total" :page-size="pageSize"
@@ -154,12 +131,9 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 const modelMetric = ref<DistributionMetric>('tokens')
 const groupMetric = ref<DistributionMetric>('tokens')
 const endpointMetric = ref<DistributionMetric>('tokens')
-const chartMode = ref<'actual' | 'demo' | null>(null)
 let request: AbortController | undefined
 
-const showDemoCharts = computed(() => Boolean(usage.value?.demo.requests) &&
-  (chartMode.value === 'demo' || (chartMode.value === null && usage.value?.actual.requests === 0)))
-const charts = computed(() => showDemoCharts.value ? usage.value?.demo_charts : usage.value?.actual_charts)
+const charts = computed(() => usage.value?.actual_charts)
 const modelStats = computed(() => charts.value?.models.map((point) => ({
   ...point, model: point.label || t('enterprise.unknownDimension'),
 })) ?? [])
@@ -213,7 +187,6 @@ function number(value: number) { return decimal.value.format(value) }
 function usd(value: number) { return currency.value.format(value) }
 function memberName(id: number) { return memberNames.value.get(id) ?? `#${id}` }
 function unknownTokens(count: number) { return t('enterprise.unknownTokens', { count }) }
-function totalRowKey(row: EnterpriseUsagePage['totals'][number]) { return `${row.user_id}-${Boolean(row.demo)}` }
 
 function prepareMemberSelection() {
   if (memberPicker.value?.open) return
