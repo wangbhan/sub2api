@@ -25,6 +25,8 @@ type UsageBillingCommand struct {
 	UserID              int64
 	EnterpriseID        int64
 	EnterpriseMemberID  int64
+	EnterpriseGroupID   *int64
+	EnterpriseEndpoint  *string
 	PayerUserID         int64
 	AccountID           int64
 	SubscriptionID      *int64

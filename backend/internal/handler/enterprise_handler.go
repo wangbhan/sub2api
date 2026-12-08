@@ -75,6 +75,10 @@ func (h *APIKeyHandler) EnterpriseUsage(c *gin.Context) {
 			}
 		}
 		userTZ := c.Query("timezone")
+		if userTZ == "Local" {
+			userTZ = ""
+		}
+		filter.Timezone = timezone.NowInUserLocation(userTZ).Location()
 		if raw := c.Query("start_date"); raw != "" {
 			start, err := timezone.ParseInUserLocation("2006-01-02", raw, userTZ)
 			if err != nil {

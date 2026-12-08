@@ -84,7 +84,7 @@
               <th class="pb-2 text-right">{{ t('admin.dashboard.tokens') }}</th>
               <th class="pb-2 text-right">{{ t('admin.dashboard.actual') }}</th>
               <th v-if="showAccountCost" class="pb-2 text-right">{{ t('admin.dashboard.accountCost') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
+              <th v-if="showStandardCost" class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -113,12 +113,12 @@
                 <td v-if="showAccountCost" class="py-1.5 text-right text-orange-500 dark:text-orange-400">
                   ${{ formatCost(item.account_cost ?? 0) }}
                 </td>
-                <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">
-                  ${{ formatCost(item.cost) }}
+                <td v-if="showStandardCost" class="py-1.5 text-right text-gray-400 dark:text-gray-500">
+                  ${{ formatCost(item.cost ?? 0) }}
                 </td>
               </tr>
               <tr v-if="expandedKey === item.endpoint">
-                <td :colspan="showAccountCost ? 6 : 5" class="p-0">
+                <td :colspan="4 + Number(showAccountCost) + Number(showStandardCost)" class="p-0">
                   <UserBreakdownSubTable
                     :items="breakdownItems"
                     :loading="breakdownLoading"
@@ -151,14 +151,15 @@ ChartJS.register(ArcElement, Tooltip, Legend)
 
 const { t } = useI18n()
 
+type DistributionEndpointStat = Omit<EndpointStat, 'cost'> & Partial<Pick<EndpointStat, 'cost'>>
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 
 const props = withDefaults(
   defineProps<{
-    endpointStats: EndpointStat[]
-    upstreamEndpointStats?: EndpointStat[]
-    endpointPathStats?: EndpointStat[]
+    endpointStats: DistributionEndpointStat[]
+    upstreamEndpointStats?: DistributionEndpointStat[]
+    endpointPathStats?: DistributionEndpointStat[]
     loading?: boolean
     title?: string
     metric?: DistributionMetric
@@ -166,6 +167,7 @@ const props = withDefaults(
     showMetricToggle?: boolean
     showSourceToggle?: boolean
     enableBreakdown?: boolean
+    showStandardCost?: boolean
     showAccountCost?: boolean
     startDate?: string
     endDate?: string
@@ -181,6 +183,7 @@ const props = withDefaults(
     showMetricToggle: false,
     showSourceToggle: false,
     enableBreakdown: true,
+    showStandardCost: true,
     showAccountCost: true
   }
 )

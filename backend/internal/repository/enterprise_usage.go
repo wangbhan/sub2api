@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
@@ -68,5 +69,76 @@ func (r *apiKeyRepository) GetEnterpriseUsage(ctx context.Context, ownerID int64
 	if err != nil {
 		return nil, err
 	}
+	page.ActualCharts, page.DemoCharts, err = readEnterpriseUsageCharts(ctx, query, ledger, args, filter)
+	if err != nil {
+		return nil, err
+	}
 	return page, tx.Commit()
+}
+
+func readEnterpriseUsageCharts(
+	ctx context.Context,
+	query sqlQueryExecutor,
+	ledger string,
+	args []any,
+	filter service.EnterpriseUsageFilter,
+) (actual, demo service.EnterpriseUsageCharts, err error) {
+	zone := time.UTC.String()
+	if filter.Timezone != nil && filter.Timezone.String() != "Local" {
+		zone = filter.Timezone.String()
+	}
+	granularity, layout := "day", "YYYY-MM-DD"
+	if filter.Start != nil && filter.End != nil && !filter.End.After(filter.Start.AddDate(0, 0, 2)) {
+		granularity, layout = "hour", "YYYY-MM-DD HH24:MI"
+	}
+
+	// Each grouping uses the same ledger slice as the totals and details above.
+	chartsQuery := `WITH filtered AS (
+		SELECT is_demo, model, group_id, inbound_endpoint, tokens, cost_usd,
+		       date_trunc($6, created_at AT TIME ZONE $5) AS bucket` + ledger + `
+	)
+	SELECT f.is_demo,
+	       CASE WHEN GROUPING(f.model) = 0 THEN 'model'
+	            WHEN GROUPING(f.group_id) = 0 THEN 'group'
+	            WHEN GROUPING(f.inbound_endpoint) = 0 THEN 'endpoint'
+	            ELSE 'trend' END AS dimension,
+	       COALESCE(f.model, g.name, f.inbound_endpoint, to_char(f.bucket, $7), '') AS label,
+	       COALESCE(f.group_id, 0), count(*), COALESCE(sum(f.tokens), 0), sum(f.cost_usd)
+	FROM filtered f LEFT JOIN groups g ON g.id = f.group_id
+	GROUP BY f.is_demo, GROUPING SETS ((f.model), (f.group_id, g.name), (f.inbound_endpoint), (f.bucket))
+	ORDER BY f.is_demo, dimension, label, COALESCE(f.group_id, 0)`
+	type chartRow struct {
+		service.EnterpriseUsageChartPoint
+		Demo      bool
+		Dimension string
+	}
+	rows, err := readEnterpriseRows(ctx, query, chartsQuery, append(args, zone, granularity, layout), func(rows *sql.Rows, row *chartRow) error {
+		return rows.Scan(&row.Demo, &row.Dimension, &row.Label, &row.GroupID, &row.Requests, &row.Tokens, &row.Cost)
+	})
+	actual = emptyEnterpriseUsageCharts()
+	demo = emptyEnterpriseUsageCharts()
+	for _, row := range rows {
+		charts := &actual
+		if row.Demo {
+			charts = &demo
+		}
+		switch row.Dimension {
+		case "model":
+			charts.Models = append(charts.Models, row.EnterpriseUsageChartPoint)
+		case "group":
+			charts.Groups = append(charts.Groups, row.EnterpriseUsageChartPoint)
+		case "endpoint":
+			charts.Endpoints = append(charts.Endpoints, row.EnterpriseUsageChartPoint)
+		case "trend":
+			charts.Trend = append(charts.Trend, row.EnterpriseUsageChartPoint)
+		}
+	}
+	return actual, demo, err
+}
+
+func emptyEnterpriseUsageCharts() service.EnterpriseUsageCharts {
+	return service.EnterpriseUsageCharts{
+		Models: []service.EnterpriseUsageChartPoint{}, Groups: []service.EnterpriseUsageChartPoint{},
+		Endpoints: []service.EnterpriseUsageChartPoint{}, Trend: []service.EnterpriseUsageChartPoint{},
+	}
 }

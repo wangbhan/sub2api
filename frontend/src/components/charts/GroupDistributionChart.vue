@@ -46,7 +46,7 @@
               <th class="pb-2 text-right">{{ t('admin.dashboard.tokens') }}</th>
               <th class="pb-2 text-right">{{ t('admin.dashboard.actual') }}</th>
               <th v-if="showAccountCost" class="pb-2 text-right">{{ t('admin.dashboard.accountCost') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
+              <th v-if="showStandardCost" class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -79,7 +79,7 @@
                 <td v-if="showAccountCost" class="py-1.5 text-right text-orange-500 dark:text-orange-400">
                   ${{ formatCost(group.account_cost) }}
                 </td>
-                <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">
+                <td v-if="showStandardCost" class="py-1.5 text-right text-gray-400 dark:text-gray-500">
                   ${{ formatCost(group.cost) }}
                 </td>
               </tr>
@@ -121,14 +121,16 @@ ChartJS.register(ArcElement, Tooltip, Legend)
 
 const { t } = useI18n()
 
+type DistributionGroupStat = Omit<GroupStat, 'cost'> & Partial<Pick<GroupStat, 'cost'>>
 type DistributionMetric = 'tokens' | 'actual_cost'
 
 const props = withDefaults(defineProps<{
-  groupStats: GroupStat[]
+  groupStats: DistributionGroupStat[]
   loading?: boolean
   metric?: DistributionMetric
   showMetricToggle?: boolean
   enableBreakdown?: boolean
+  showStandardCost?: boolean
   showAccountCost?: boolean
   startDate?: string
   endDate?: string
@@ -138,6 +140,7 @@ const props = withDefaults(defineProps<{
   metric: 'tokens',
   showMetricToggle: false,
   enableBreakdown: true,
+  showStandardCost: true,
   showAccountCost: true,
 })
 
@@ -149,7 +152,7 @@ const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
 const showAccountCost = computed(() => props.showAccountCost)
-const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
+const distributionColspan = computed(() => 4 + Number(props.showAccountCost) + Number(props.showStandardCost))
 
 const toggleBreakdown = async (type: string, id: number | string) => {
   const key = `${type}-${id}`

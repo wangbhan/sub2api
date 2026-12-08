@@ -33,12 +33,29 @@ interface EnterpriseUsageMetrics {
   unknown_token_requests: number
 }
 
+interface EnterpriseUsageChartPoint {
+  label: string
+  group_id?: number
+  requests: number
+  total_tokens: number
+  actual_cost: number
+}
+
+interface EnterpriseUsageCharts {
+  models: EnterpriseUsageChartPoint[]
+  groups: EnterpriseUsageChartPoint[]
+  endpoints: EnterpriseUsageChartPoint[]
+  trend: EnterpriseUsageChartPoint[]
+}
+
 export interface EnterpriseUsagePage {
   name: string
   members: EnterpriseMember[]
   totals: (EnterpriseUsageMetrics & { user_id: number; demo?: boolean })[]
   actual: EnterpriseUsageMetrics
   demo: EnterpriseUsageMetrics
+  actual_charts: EnterpriseUsageCharts
+  demo_charts: EnterpriseUsageCharts
   charges: EnterpriseCharge[]
   total: number
 }

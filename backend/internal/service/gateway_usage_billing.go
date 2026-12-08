@@ -309,6 +309,10 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		cmd.PayerUserID = p.APIKey.Payer.ID
 	}
 	if usageLog != nil {
+		if cmd.EnterpriseID != 0 {
+			cmd.EnterpriseGroupID = usageLog.GroupID
+			cmd.EnterpriseEndpoint = usageLog.InboundEndpoint
+		}
 		cmd.Model = usageLog.Model
 		cmd.BillingType = usageLog.BillingType
 		cmd.InputTokens = usageLog.InputTokens

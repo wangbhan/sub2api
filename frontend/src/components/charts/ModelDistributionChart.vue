@@ -115,7 +115,7 @@
               <th class="pb-2 text-right">{{ t('admin.dashboard.tokens') }}</th>
               <th class="pb-2 text-right">{{ t('admin.dashboard.actual') }}</th>
               <th v-if="showAccountCost" class="pb-2 text-right">{{ t('admin.dashboard.accountCost') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
+              <th v-if="showStandardCost" class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -148,7 +148,7 @@
                 <td v-if="showAccountCost" class="py-1.5 text-right text-orange-500 dark:text-orange-400">
                   ${{ formatCost(model.account_cost) }}
                 </td>
-                <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">
+                <td v-if="showStandardCost" class="py-1.5 text-right text-gray-400 dark:text-gray-500">
                   ${{ formatCost(model.cost) }}
                 </td>
               </tr>
@@ -256,13 +256,14 @@ ChartJS.register(ArcElement, Tooltip, Legend)
 
 const { t } = useI18n()
 
+type DistributionModelStat = Pick<ModelStat, 'model' | 'requests' | 'total_tokens' | 'actual_cost' | 'account_cost'> & Partial<Pick<ModelStat, 'cost'>>
 type DistributionMetric = 'tokens' | 'actual_cost'
 type ModelSource = 'requested' | 'upstream' | 'mapping'
 type RankingDisplayItem = UserSpendingRankingItem & { isOther?: boolean }
 const props = withDefaults(defineProps<{
-  modelStats: ModelStat[]
-  upstreamModelStats?: ModelStat[]
-  mappingModelStats?: ModelStat[]
+  modelStats: DistributionModelStat[]
+  upstreamModelStats?: DistributionModelStat[]
+  mappingModelStats?: DistributionModelStat[]
   source?: ModelSource
   enableRankingView?: boolean
   rankingItems?: UserSpendingRankingItem[]
@@ -274,6 +275,7 @@ const props = withDefaults(defineProps<{
   showSourceToggle?: boolean
   showMetricToggle?: boolean
   enableBreakdown?: boolean
+  showStandardCost?: boolean
   showAccountCost?: boolean
   rankingLoading?: boolean
   rankingError?: boolean
@@ -294,6 +296,7 @@ const props = withDefaults(defineProps<{
   showSourceToggle: false,
   showMetricToggle: false,
   enableBreakdown: true,
+  showStandardCost: true,
   showAccountCost: true,
   rankingLoading: false,
   rankingError: false
@@ -336,7 +339,7 @@ const emit = defineEmits<{
 
 const enableRankingView = computed(() => props.enableRankingView)
 const showAccountCost = computed(() => props.showAccountCost)
-const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
+const distributionColspan = computed(() => 4 + Number(props.showAccountCost) + Number(props.showStandardCost))
 const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
 
 const chartColors = [

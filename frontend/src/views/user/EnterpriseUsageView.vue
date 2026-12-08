@@ -64,6 +64,27 @@
           </span>
         </p>
 
+        <section class="space-y-4" aria-labelledby="enterprise-usage-charts">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="enterprise-usage-charts" class="text-base font-semibold">{{ t('enterprise.usageCharts') }}</h2>
+            <div v-if="usage.demo.requests" class="flex gap-2">
+              <button type="button" class="btn" :class="showDemoCharts ? 'btn-secondary' : 'btn-primary'"
+                :aria-pressed="!showDemoCharts" @click="chartMode = 'actual'">{{ t('enterprise.actualCharts') }}</button>
+              <button type="button" class="btn" :class="showDemoCharts ? 'btn-primary' : 'btn-secondary'"
+                :aria-pressed="showDemoCharts" @click="chartMode = 'demo'">{{ t('enterprise.demoUsage') }}</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <ModelDistributionChart v-model:metric="modelMetric" :model-stats="modelStats"
+              :loading="loading" show-metric-toggle :enable-breakdown="false" :show-account-cost="false" :show-standard-cost="false" />
+            <GroupDistributionChart v-model:metric="groupMetric" :group-stats="groupStats"
+              :loading="loading" show-metric-toggle :enable-breakdown="false" :show-account-cost="false" :show-standard-cost="false" />
+            <EndpointDistributionChart v-model:metric="endpointMetric" :endpoint-stats="endpointStats"
+              :loading="loading" show-metric-toggle :enable-breakdown="false" :show-account-cost="false" :show-standard-cost="false" />
+            <TokenUsageTrend :trend-data="trendData" :loading="loading" total-only />
+          </div>
+        </section>
+
         <section class="space-y-3">
           <h2 class="text-base font-semibold">{{ t('enterprise.memberTotals') }}</h2>
           <DataTable :columns="totalColumns" :data="usage.totals" :loading="loading" :row-key="totalRowKey">
@@ -101,6 +122,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { enterpriseAPI, type EnterpriseUsagePage } from '@/api/enterprise'
+import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
+import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
+import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
+import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -125,7 +150,27 @@ const memberPicker = ref<HTMLDetailsElement>()
 const memberSearch = ref('')
 const selectedIds = ref<number[]>([])
 const draftIds = ref<number[]>([])
+type DistributionMetric = 'tokens' | 'actual_cost'
+const modelMetric = ref<DistributionMetric>('tokens')
+const groupMetric = ref<DistributionMetric>('tokens')
+const endpointMetric = ref<DistributionMetric>('tokens')
+const chartMode = ref<'actual' | 'demo' | null>(null)
 let request: AbortController | undefined
+
+const showDemoCharts = computed(() => Boolean(usage.value?.demo.requests) &&
+  (chartMode.value === 'demo' || (chartMode.value === null && usage.value?.actual.requests === 0)))
+const charts = computed(() => showDemoCharts.value ? usage.value?.demo_charts : usage.value?.actual_charts)
+const modelStats = computed(() => charts.value?.models.map((point) => ({
+  ...point, model: point.label || t('enterprise.unknownDimension'),
+})) ?? [])
+const groupStats = computed(() => charts.value?.groups.map((point) => ({
+  ...point, group_id: point.group_id ?? 0,
+  group_name: point.label || (point.group_id ? `#${point.group_id}` : t('enterprise.unknownDimension')),
+})) ?? [])
+const endpointStats = computed(() => charts.value?.endpoints.map((point) => ({
+  ...point, endpoint: point.label || t('enterprise.unknownDimension'),
+})) ?? [])
+const trendData = computed(() => charts.value?.trend.map((point) => ({ ...point, date: point.label })) ?? [])
 
 const memberNames = computed(() => new Map(usage.value?.members.map((member) => [member.user_id, member.email])))
 const visibleMembers = computed(() => {

@@ -63,11 +63,12 @@ type EnterpriseUsageTotal struct {
 }
 
 type EnterpriseUsageFilter struct {
-	UserIDs []int64
-	Start   *time.Time
-	End     *time.Time
-	Limit   int
-	Offset  int
+	UserIDs  []int64
+	Start    *time.Time
+	End      *time.Time
+	Timezone *time.Location
+	Limit    int
+	Offset   int
 }
 
 type EnterpriseUsageMetrics struct {
@@ -84,13 +85,30 @@ type EnterpriseMemberUsage struct {
 }
 
 type EnterpriseUsagePage struct {
-	Name    string                  `json:"name"`
-	Members []EnterpriseMember      `json:"members"`
-	Totals  []EnterpriseMemberUsage `json:"totals"`
-	Actual  EnterpriseUsageMetrics  `json:"actual"`
-	Demo    EnterpriseUsageMetrics  `json:"demo"`
-	Charges []EnterpriseCharge      `json:"charges"`
-	Total   int64                   `json:"total"`
+	Name         string                  `json:"name"`
+	Members      []EnterpriseMember      `json:"members"`
+	Totals       []EnterpriseMemberUsage `json:"totals"`
+	Actual       EnterpriseUsageMetrics  `json:"actual"`
+	Demo         EnterpriseUsageMetrics  `json:"demo"`
+	ActualCharts EnterpriseUsageCharts   `json:"actual_charts"`
+	DemoCharts   EnterpriseUsageCharts   `json:"demo_charts"`
+	Charges      []EnterpriseCharge      `json:"charges"`
+	Total        int64                   `json:"total"`
+}
+
+type EnterpriseUsageChartPoint struct {
+	Label    string  `json:"label"`
+	GroupID  int64   `json:"group_id,omitempty"`
+	Requests int64   `json:"requests"`
+	Tokens   int64   `json:"total_tokens"`
+	Cost     float64 `json:"actual_cost"`
+}
+
+type EnterpriseUsageCharts struct {
+	Models    []EnterpriseUsageChartPoint `json:"models"`
+	Groups    []EnterpriseUsageChartPoint `json:"groups"`
+	Endpoints []EnterpriseUsageChartPoint `json:"endpoints"`
+	Trend     []EnterpriseUsageChartPoint `json:"trend"`
 }
 
 type EnterpriseInvitation struct {

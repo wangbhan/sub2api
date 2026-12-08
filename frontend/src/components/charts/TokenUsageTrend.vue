@@ -49,9 +49,12 @@ ChartJS.register(
 
 const { t } = useI18n()
 
+type TrendPoint = Pick<TrendDataPoint, 'date' | 'total_tokens' | 'actual_cost'> & Partial<TrendDataPoint>
+
 const props = defineProps<{
-  trendData: TrendDataPoint[]
+  trendData: TrendPoint[]
   loading?: boolean
+  totalOnly?: boolean
 }>()
 
 const isDarkMode = computed(() => {
@@ -73,10 +76,17 @@ const chartData = computed(() => {
 
   return {
     labels: props.trendData.map((d) => d.date),
-    datasets: [
+    datasets: props.totalOnly ? [{
+      label: t('usage.totalTokens'),
+      data: props.trendData.map((d) => d.total_tokens),
+      borderColor: chartColors.value.input,
+      backgroundColor: `${chartColors.value.input}20`,
+      fill: true,
+      tension: 0.3,
+    }] : [
       {
         label: 'Input',
-        data: props.trendData.map((d) => d.input_tokens),
+        data: props.trendData.map((d) => d.input_tokens ?? 0),
         borderColor: chartColors.value.input,
         backgroundColor: `${chartColors.value.input}20`,
         fill: true,
@@ -84,7 +94,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Output',
-        data: props.trendData.map((d) => d.output_tokens),
+        data: props.trendData.map((d) => d.output_tokens ?? 0),
         borderColor: chartColors.value.output,
         backgroundColor: `${chartColors.value.output}20`,
         fill: true,
@@ -92,7 +102,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Creation',
-        data: props.trendData.map((d) => d.cache_creation_tokens),
+        data: props.trendData.map((d) => d.cache_creation_tokens ?? 0),
         borderColor: chartColors.value.cacheCreation,
         backgroundColor: `${chartColors.value.cacheCreation}20`,
         fill: true,
@@ -100,7 +110,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Read',
-        data: props.trendData.map((d) => d.cache_read_tokens),
+        data: props.trendData.map((d) => d.cache_read_tokens ?? 0),
         borderColor: chartColors.value.cacheRead,
         backgroundColor: `${chartColors.value.cacheRead}20`,
         fill: true,
@@ -109,8 +119,9 @@ const chartData = computed(() => {
       {
         label: 'Cache Hit Rate',
         data: props.trendData.map((d) => {
-          const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
-          return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
+          const cacheReadTokens = d.cache_read_tokens ?? 0
+          const totalPromptTokens = (d.input_tokens ?? 0) + cacheReadTokens + (d.cache_creation_tokens ?? 0)
+          return totalPromptTokens > 0 ? (cacheReadTokens / totalPromptTokens) * 100 : 0
         }),
         borderColor: chartColors.value.cacheHitRate,
         backgroundColor: `${chartColors.value.cacheHitRate}20`,
@@ -155,7 +166,10 @@ const lineOptions = computed(() => ({
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            return `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+            if (props.totalOnly) {
+              return `${t('admin.dashboard.actual')} $${formatCost(data.actual_cost)}`
+            }
+            return `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost ?? 0)}`
           }
           return ''
         }
@@ -187,6 +201,7 @@ const lineOptions = computed(() => ({
       }
     },
     yPercent: {
+      display: !props.totalOnly,
       position: 'right' as const,
       min: 0,
       max: 100,

@@ -225,8 +225,9 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 }
 
 func insertEnterpriseUsageCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
-	const query = `INSERT INTO enterprise_usage_charges (enterprise_id, payer_user_id, actor_user_id, api_key_id, request_id, model, cost_usd, tokens)
-	SELECT e.id, e.owner_user_id, $3, ek.api_key_id, $5, $6, $7, $8
+	const query = `INSERT INTO enterprise_usage_charges
+		(enterprise_id, payer_user_id, actor_user_id, api_key_id, request_id, model, cost_usd, tokens, group_id, inbound_endpoint)
+	SELECT e.id, e.owner_user_id, $3, ek.api_key_id, $5, $6, $7, $8, $10, $11
 	FROM enterprise_api_keys ek JOIN enterprises e ON e.id = ek.enterprise_id
 	WHERE e.id = $1 AND e.owner_user_id = $2 AND ek.user_id = e.owner_user_id AND ek.api_key_id = $4
 	  AND (($9 = 0 AND $3 = e.owner_user_id) OR EXISTS (
@@ -234,7 +235,8 @@ func insertEnterpriseUsageCharge(ctx context.Context, tx *sql.Tx, cmd *service.U
 	  ))`
 	tokens := int64(max(cmd.InputTokens, 0)) + int64(max(cmd.OutputTokens, 0)) +
 		int64(max(cmd.CacheCreationTokens, 0)) + int64(max(cmd.CacheReadTokens, 0))
-	result, err := tx.ExecContext(ctx, query, cmd.EnterpriseID, cmd.PayerUserID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, cmd.Model, cmd.BalanceCost, tokens, cmd.EnterpriseMemberID)
+	result, err := tx.ExecContext(ctx, query, cmd.EnterpriseID, cmd.PayerUserID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, cmd.Model, cmd.BalanceCost, tokens,
+		cmd.EnterpriseMemberID, cmd.EnterpriseGroupID, cmd.EnterpriseEndpoint)
 	return requireEnterpriseRow(result, err, service.ErrEnterpriseAccess)
 }
 
