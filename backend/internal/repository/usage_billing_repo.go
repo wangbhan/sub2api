@@ -181,14 +181,14 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
-		payerID := cmd.UserID
-		if cmd.EnterpriseID != 0 {
-			if err := insertEnterpriseUsageCharge(ctx, tx, cmd); err != nil {
-				return err
-			}
-			payerID = cmd.PayerUserID
+	payerID := cmd.UserID
+	if cmd.EnterpriseID != 0 {
+		if err := insertEnterpriseUsageCharge(ctx, tx, cmd); err != nil {
+			return err
 		}
+		payerID = cmd.PayerUserID
+	}
+	if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, payerID, cmd.BalanceCost)
 		if err != nil {
 			return err
@@ -225,11 +225,16 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 }
 
 func insertEnterpriseUsageCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
-	const query = `INSERT INTO enterprise_usage_charges (enterprise_id, payer_user_id, actor_user_id, api_key_id, request_id, model, cost_usd)
-	SELECT e.id, e.owner_user_id, ek.user_id, ek.api_key_id, $5, $6, $7
+	const query = `INSERT INTO enterprise_usage_charges (enterprise_id, payer_user_id, actor_user_id, api_key_id, request_id, model, cost_usd, tokens)
+	SELECT e.id, e.owner_user_id, $3, ek.api_key_id, $5, $6, $7, $8
 	FROM enterprise_api_keys ek JOIN enterprises e ON e.id = ek.enterprise_id
-	WHERE e.id = $1 AND e.owner_user_id = $2 AND ek.user_id = $3 AND ek.api_key_id = $4`
-	result, err := tx.ExecContext(ctx, query, cmd.EnterpriseID, cmd.PayerUserID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, cmd.Model, cmd.BalanceCost)
+	WHERE e.id = $1 AND e.owner_user_id = $2 AND ek.user_id = e.owner_user_id AND ek.api_key_id = $4
+	  AND (($9 = 0 AND $3 = e.owner_user_id) OR EXISTS (
+		SELECT 1 FROM enterprise_members m WHERE m.id = $9 AND m.enterprise_id = e.id AND m.user_id = $3
+	  ))`
+	tokens := int64(max(cmd.InputTokens, 0)) + int64(max(cmd.OutputTokens, 0)) +
+		int64(max(cmd.CacheCreationTokens, 0)) + int64(max(cmd.CacheReadTokens, 0))
+	result, err := tx.ExecContext(ctx, query, cmd.EnterpriseID, cmd.PayerUserID, cmd.UserID, cmd.APIKeyID, cmd.RequestID, cmd.Model, cmd.BalanceCost, tokens, cmd.EnterpriseMemberID)
 	return requireEnterpriseRow(result, err, service.ErrEnterpriseAccess)
 }
 

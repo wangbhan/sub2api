@@ -49,6 +49,7 @@ type EnterpriseCharge struct {
 	UserID    int64     `json:"user_id"`
 	Model     string    `json:"model"`
 	Cost      float64   `json:"cost_usd"`
+	Tokens    *int64    `json:"tokens"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -56,6 +57,7 @@ type EnterpriseUsageTotal struct {
 	UserID   int64   `json:"user_id"`
 	Requests int64   `json:"requests"`
 	Cost     float64 `json:"cost_usd"`
+	Tokens   int64   `json:"tokens"`
 }
 
 type EnterpriseInvitation struct {
@@ -68,6 +70,13 @@ type EnterpriseSharedKey struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	GroupName string `json:"group_name"`
+}
+
+type EnterpriseKeyAccess struct {
+	ParentKey    string
+	EnterpriseID int64
+	OwnerUserID  int64
+	MembershipID int64
 }
 
 type EnterpriseDashboard struct {
@@ -88,7 +97,7 @@ type EnterpriseRepository interface {
 	GetEnterpriseDashboard(context.Context, int64, int64) (*EnterpriseDashboard, error)
 	CreateEnterpriseInvite(context.Context, int64, string) error
 	RespondToEnterpriseInvite(context.Context, int64, int64, bool) error
-	GetEnterpriseKeySecret(context.Context, int64, int64) (string, error)
+	GetEnterpriseKeyAccess(context.Context, int64, int64) (EnterpriseKeyAccess, error)
 	ListReceivedEnterpriseKeys(context.Context, int64) ([]EnterpriseSharedKey, error)
 	SetEnterpriseMemberStatus(context.Context, int64, int64, string) error
 	SetEnterpriseGroup(context.Context, int64, int64, bool) error
@@ -174,7 +183,17 @@ func (s *APIKeyService) GetEnterpriseKeySecret(ctx context.Context, userID, keyI
 	if err != nil {
 		return "", err
 	}
-	return repo.GetEnterpriseKeySecret(ctx, userID, keyID)
+	access, err := repo.GetEnterpriseKeyAccess(ctx, userID, keyID)
+	if err != nil {
+		return "", err
+	}
+	if access.OwnerUserID == userID {
+		return access.ParentKey, nil
+	}
+	if s.cfg.JWT.Secret == "" {
+		return "", ErrEnterpriseUnavailable
+	}
+	return (enterpriseMemberIdentity{keyID: keyID, userID: userID, membershipID: access.MembershipID}).credential(s.cfg.JWT.Secret), nil
 }
 
 func (s *APIKeyService) SetEnterpriseMemberStatus(ctx context.Context, userID, memberID int64, status string) error {

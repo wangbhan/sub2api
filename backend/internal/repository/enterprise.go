@@ -224,23 +224,20 @@ const enterpriseSharedKeys = `
 	JOIN api_keys k ON k.id = ek.api_key_id AND k.user_id = e.owner_user_id
 	JOIN enterprise_groups eg ON eg.enterprise_id = e.id AND eg.group_id = k.group_id
 	JOIN groups g ON g.id = eg.group_id
+	JOIN enterprise_members m ON m.enterprise_id = e.id AND m.user_id = $1 AND m.status = 'active'
+	JOIN users viewer ON viewer.id = m.user_id AND viewer.status = 'active' AND viewer.deleted_at IS NULL
 	WHERE k.status = 'active' AND k.deleted_at IS NULL
 	  AND (k.expires_at IS NULL OR k.expires_at > NOW()) AND (k.quota <= 0 OR k.quota_used < k.quota)
-	  AND ` + enterprisePublicGroup + `
-	  AND EXISTS (
-		SELECT 1 FROM enterprise_members m JOIN users viewer ON viewer.id = m.user_id
-		WHERE m.enterprise_id = e.id AND m.user_id = $1 AND m.status = 'active'
-		  AND viewer.status = 'active' AND viewer.deleted_at IS NULL
-	  )`
+	  AND ` + enterprisePublicGroup
 
-func (r *apiKeyRepository) GetEnterpriseKeySecret(ctx context.Context, userID, keyID int64) (string, error) {
-	const query = `SELECT k.key` + enterpriseSharedKeys + ` AND k.id = $2`
-	var key string
-	err := scanSingleRow(ctx, r.sql, query, []any{userID, keyID}, &key)
+func (r *apiKeyRepository) GetEnterpriseKeyAccess(ctx context.Context, userID, keyID int64) (service.EnterpriseKeyAccess, error) {
+	const query = `SELECT k.key, e.id, e.owner_user_id, m.id` + enterpriseSharedKeys + ` AND k.id = $2`
+	var access service.EnterpriseKeyAccess
+	err := scanSingleRow(ctx, r.sql, query, []any{userID, keyID}, &access.ParentKey, &access.EnterpriseID, &access.OwnerUserID, &access.MembershipID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", service.ErrEnterpriseAccess
+		return service.EnterpriseKeyAccess{}, service.ErrEnterpriseAccess
 	}
-	return key, err
+	return access, err
 }
 
 func (r *apiKeyRepository) ListReceivedEnterpriseKeys(ctx context.Context, userID int64) ([]service.EnterpriseSharedKey, error) {
@@ -328,18 +325,18 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 			return nil, err
 		}
 	}
-	const totals = `SELECT actor_user_id, count(*), sum(cost_usd) FROM enterprise_usage_charges
+	const totals = `SELECT actor_user_id, count(*), sum(cost_usd), COALESCE(sum(tokens), 0) FROM enterprise_usage_charges
 	WHERE enterprise_id = $1 GROUP BY actor_user_id ORDER BY actor_user_id`
 	dashboard.Totals, err = readEnterpriseRows(ctx, query, totals, []any{info.ID}, func(rows *sql.Rows, entry *service.EnterpriseUsageTotal) error {
-		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost)
+		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost, &entry.Tokens)
 	})
 	if err != nil {
 		return nil, err
 	}
-	const charges = `SELECT id, actor_user_id, model, cost_usd, created_at FROM enterprise_usage_charges
+	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at FROM enterprise_usage_charges
 	WHERE enterprise_id = $1 AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT 50`
 	dashboard.Charges, err = readEnterpriseRows(ctx, query, charges, []any{info.ID, before}, func(rows *sql.Rows, entry *service.EnterpriseCharge) error {
-		return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.CreatedAt)
+		return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt)
 	})
 	if err != nil {
 		return nil, err

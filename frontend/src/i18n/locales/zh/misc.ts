@@ -31,6 +31,7 @@ export default {
     revealKey: '查看 Key',
     hideKey: '隐藏 Key',
     usage: '企业扣费记录',
+    tokens: 'Token',
     noUsage: '暂无扣费记录',
     requestCount: '{count} 笔',
     time: '时间',

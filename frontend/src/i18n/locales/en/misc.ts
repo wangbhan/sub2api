@@ -31,6 +31,7 @@ export default {
     revealKey: 'Show key',
     hideKey: 'Hide key',
     usage: 'Enterprise charges',
+    tokens: 'Tokens',
     noUsage: 'No charges yet',
     requestCount: '{count} charges',
     time: 'Time',

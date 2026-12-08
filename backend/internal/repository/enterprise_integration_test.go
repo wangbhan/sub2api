@@ -78,10 +78,10 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NoError(t, repo.SetEnterpriseAccount(ctx, owner.ID, false))
 	require.ErrorIs(t, repo.CreateEnterpriseInvite(ctx, owner.ID, second.Email), service.ErrEnterpriseAccess)
 	require.ErrorIs(t, repo.Create(ctx, newKey(owner)), service.ErrEnterpriseAccess)
-	secret, err := repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
+	access, err := repo.GetEnterpriseKeyAccess(ctx, first.ID, firstKey.ID)
 	require.NoError(t, err)
-	require.Equal(t, firstKey.Key, secret)
-	_, err = repo.GetEnterpriseKeySecret(ctx, createUser(0).ID, firstKey.ID)
+	require.Equal(t, firstKey.Key, access.ParentKey)
+	_, err = repo.GetEnterpriseKeyAccess(ctx, createUser(0).ID, firstKey.ID)
 	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
 	command := func(key *service.APIKey, cost float64) *service.UsageBillingCommand {
 		return &service.UsageBillingCommand{
@@ -90,6 +90,10 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 		}
 	}
 	firstCommand, secondCommand := command(firstKey, 8), command(secondKey, 12)
+	firstCommand.EnterpriseMemberID = access.MembershipID
+	firstCommand.UserID = first.ID
+	firstCommand.InputTokens = 800
+	firstCommand.OutputTokens = 200
 	results := make(chan error, 2)
 	for _, current := range []*service.UsageBillingCommand{firstCommand, secondCommand} {
 		go func() {
@@ -105,8 +109,9 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 
 	ownerView, err := repo.GetEnterpriseDashboard(ctx, owner.ID, 0)
 	require.NoError(t, err)
-	require.Len(t, ownerView.Totals, 1)
-	require.Equal(t, owner.ID, ownerView.Totals[0].UserID)
+	require.Len(t, ownerView.Totals, 2)
+	require.Equal(t, first.ID, ownerView.Totals[1].UserID)
+	require.EqualValues(t, 1000, ownerView.Totals[1].Tokens)
 	require.Len(t, ownerView.Charges, 2)
 	require.NotNil(t, ownerView.Enterprise.Balance)
 	require.InDelta(t, 80, *ownerView.Enterprise.Balance, 0.000001)
@@ -129,14 +134,14 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NotZero(t, firstMembership)
 	require.ErrorIs(t, repo.SetEnterpriseMemberStatus(ctx, second.ID, firstMembership, "disabled"), service.ErrEnterpriseAccess)
 	require.NoError(t, repo.SetEnterpriseMemberStatus(ctx, owner.ID, firstMembership, "disabled"))
-	_, err = repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
+	_, err = repo.GetEnterpriseKeyAccess(ctx, first.ID, firstKey.ID)
 	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
 	_, err = repo.ResolveEnterprisePayer(ctx, firstKey)
 	require.NoError(t, err)
 	_, err = billing.Apply(ctx, command(firstKey, 1))
 	require.NoError(t, err)
 	require.NoError(t, repo.SetEnterpriseMemberStatus(ctx, owner.ID, firstMembership, "removed"))
-	_, err = repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
+	_, err = repo.GetEnterpriseKeyAccess(ctx, first.ID, firstKey.ID)
 	require.ErrorIs(t, err, service.ErrEnterpriseAccess)
 
 	t.Run("dashboard reads one billing snapshot", func(t *testing.T) {

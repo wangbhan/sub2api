@@ -117,7 +117,10 @@
           <ul v-if="dashboard.totals.length" class="divide-y divide-gray-200 dark:divide-dark-700">
             <li v-for="total in dashboard.totals" :key="total.user_id" class="flex justify-between gap-2 py-2 text-sm">
               <span class="min-w-0 break-all">{{ memberName(total.user_id) }}</span>
-              <span class="shrink-0 tabular-nums">{{ usd(total.cost_usd) }} · {{ t('enterprise.requestCount', { count: total.requests }) }}</span>
+              <span class="shrink-0 tabular-nums">
+                {{ formatTokens(total.tokens) }} {{ t('enterprise.tokens') }} ·
+                {{ usd(total.cost_usd) }} · {{ t('enterprise.requestCount', { count: total.requests }) }}
+              </span>
             </li>
           </ul>
           <div v-if="dashboard.charges.length" class="overflow-x-auto">
@@ -126,6 +129,7 @@
                 <th scope="col" class="px-2 py-2">{{ t('enterprise.time') }}</th>
                 <th scope="col" class="px-2 py-2">{{ t('enterprise.member') }}</th>
                 <th scope="col" class="px-2 py-2">{{ t('enterprise.model') }}</th>
+                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.tokens') }}</th>
                 <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.cost') }}</th>
               </tr></thead>
               <tbody class="divide-y divide-gray-200 dark:divide-dark-700">
@@ -133,6 +137,7 @@
                   <td class="whitespace-nowrap px-2 py-2">{{ timestamp(charge.created_at) }}</td>
                   <td class="max-w-64 break-all px-2 py-2">{{ memberName(charge.user_id) }}</td>
                   <td class="max-w-64 break-all px-2 py-2">{{ charge.model }}</td>
+                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ formatTokens(charge.tokens) }}</td>
                   <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ usd(charge.cost_usd) }}</td>
                 </tr>
               </tbody>
@@ -183,8 +188,10 @@ const hasMore = ref(false)
 const moneyFormatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'USD', maximumFractionDigits: 8,
 }))
+const tokenFormatter = computed(() => new Intl.NumberFormat(locale.value))
 
 function usd(amount: number) { return moneyFormatter.value.format(amount) }
+function formatTokens(tokens: number | null) { return tokens === null ? '—' : tokenFormatter.value.format(tokens) }
 function timestamp(value: string) { return new Date(value).toLocaleString(locale.value) }
 function memberName(id: number) {
   return memberNames.value.get(id) ?? `#${id}`

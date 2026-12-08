@@ -305,6 +305,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 			return nil
 		}
 		cmd.EnterpriseID = p.APIKey.EnterpriseID
+		cmd.EnterpriseMemberID = p.APIKey.EnterpriseMemberID
 		cmd.PayerUserID = p.APIKey.Payer.ID
 	}
 	if usageLog != nil {

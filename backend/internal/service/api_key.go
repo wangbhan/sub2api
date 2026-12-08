@@ -48,6 +48,7 @@ type APIKey struct {
 	Group               *Group
 	CurrentConcurrency  int
 	EnterpriseID        int64
+	EnterpriseMemberID  int64
 	Payer               *User
 
 	// Quota fields

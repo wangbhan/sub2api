@@ -1659,12 +1659,15 @@ func (h *GatewayHandler) Usage(c *gin.Context) {
 	}
 
 	// Best-effort: 获取用量统计（按当前 API Key 过滤），失败不影响基础响应
-	usageData := h.buildUsageData(ctx, apiKey.ID)
+	var usageData gin.H
+	if apiKey.EnterpriseMemberID == 0 {
+		usageData = h.buildUsageData(ctx, apiKey.ID)
+	}
 	dailyUsage := h.buildAPIKeyDailyUsage(c, subject.UserID, apiKey.ID, days)
 
 	// Best-effort: 获取模型统计
 	var modelStats any
-	if h.usageService != nil {
+	if h.usageService != nil && apiKey.EnterpriseMemberID == 0 {
 		if stats, err := h.usageService.GetAPIKeyModelStats(ctx, apiKey.ID, startTime, endTime); err == nil && len(stats) > 0 {
 			modelStats = stats
 		}

@@ -577,7 +577,7 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		if err != nil {
 			return nil, fmt.Errorf("generate key: %w", err)
 		}
-		if strings.HasPrefix(key, enterpriseKeyPrefix) {
+		if strings.HasPrefix(key, enterpriseKeyPrefix) || strings.HasPrefix(key, enterpriseMemberKeyPrefix) {
 			return nil, ErrEnterpriseInput
 		}
 	}
@@ -759,6 +759,13 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
 		return nil, ErrAPIKeyNotFound
 	}
+	if strings.HasPrefix(key, enterpriseMemberKeyPrefix) {
+		return s.getEnterpriseMemberKey(ctx, key)
+	}
+	return s.getStoredAPIKey(ctx, key)
+}
+
+func (s *APIKeyService) getStoredAPIKey(ctx context.Context, key string) (*APIKey, error) {
 	cacheKey := s.authCacheKey(key)
 
 	if entry, ok := s.getAuthCacheEntry(ctx, cacheKey); ok {

@@ -77,4 +77,18 @@ describe('EnterpriseView', () => {
     expect(setMemberStatus).toHaveBeenCalledWith(5, 'disabled')
     expect(dashboard).toHaveBeenCalledTimes(2)
   })
+
+  it('shows the member token count and charge on the owner dashboard', async () => {
+    dashboard.mockResolvedValue(makeDashboard({
+      enterprise: { ...company, is_owner: true },
+      members: [{ id: 5, user_id: 3, email: 'member@example.com', status: 'active' }],
+      totals: [{ user_id: 3, requests: 2, cost_usd: 0.0125, tokens: 3000 }],
+      charges: [{ id: 1, user_id: 3, cost_usd: 0.0125, tokens: 3000, model: 'fixture', created_at: '2026-12-08T00:00:00Z' }],
+    }))
+    const view = mountPage()
+    await flushPromises()
+    expect(view.text()).toContain('member@example.com')
+    expect(view.text()).toContain('3,000')
+    expect(view.text()).toContain('$0.0125')
+  })
 })

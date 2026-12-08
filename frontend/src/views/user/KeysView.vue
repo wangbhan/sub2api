@@ -1,9 +1,13 @@
 <template>
   <AppLayout>
-    <EnterpriseSharedKeys v-if="receivedEnterpriseKeys.length" :entries="receivedEnterpriseKeys" class="card mb-4 p-4" />
     <TablePageLayout>
       <template #filters>
         <div class="flex flex-col gap-3">
+          <EnterpriseSharedKeys
+            v-if="receivedEnterpriseKeys.length"
+            :entries="receivedEnterpriseKeys"
+            class="card max-h-60 overflow-y-auto p-4"
+          />
           <div class="flex flex-wrap items-center gap-3">
             <SearchInput
               v-model="filterSearch"
@@ -2134,11 +2138,13 @@ onMounted(() => {
   loadUserGroupRates()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
+  window.addEventListener('focus', loadReceivedEnterpriseKeys)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', closeGroupSelector)
+  window.removeEventListener('focus', loadReceivedEnterpriseKeys)
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>
