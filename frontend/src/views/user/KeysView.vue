@@ -3,11 +3,6 @@
     <TablePageLayout>
       <template #filters>
         <div class="flex flex-col gap-3">
-          <EnterpriseSharedKeys
-            v-if="receivedEnterpriseKeys.length"
-            :entries="receivedEnterpriseKeys"
-            class="card max-h-60 overflow-y-auto p-4"
-          />
           <div class="flex flex-wrap items-center gap-3">
             <SearchInput
               v-model="filterSearch"
@@ -55,7 +50,7 @@
       <template #actions>
         <div class="flex justify-end gap-3">
           <button
-            @click="reloadKeysPage"
+            @click="loadApiKeys"
             :disabled="loading"
             class="btn btn-secondary"
             :title="t('common.refresh')"
@@ -109,6 +104,7 @@
           selectable
           row-key="id"
           :selected-keys="selectedIds"
+          :row-selectable="(key: ApiKey) => !key.read_only"
           :selection-label="(key: ApiKey) => t('keys.bulkEdit.selectKey', { name: key.name })"
           @update:selected-keys="handleSelectionChange"
           :server-side-sort="true"
@@ -149,7 +145,9 @@
           <template #cell-name="{ value, row }">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
-              <span v-if="row.enterprise" class="text-xs text-gray-500 dark:text-gray-400">{{ t('enterprise.title') }}</span>
+              <span v-if="row.enterprise" class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t(row.read_only ? 'enterprise.sharedKeyReadOnly' : 'enterprise.title') }}
+              </span>
               <Icon
                 v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0"
                 name="shield"
@@ -357,7 +355,7 @@
               </div>
               <!-- Reset button -->
               <button
-                v-if="row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0"
+                v-if="!row.read_only && (row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0)"
                 @click.stop="confirmResetRateLimitFromTable(row)"
                 class="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
                 :title="t('keys.resetRateLimitUsage')"
@@ -422,6 +420,7 @@
               <!-- Import to CC Switch Button -->
               <button
                 v-if="!publicSettings?.hide_ccs_import_button"
+                data-test="key-cc-switch"
                 @click="importToCcswitch(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
@@ -430,6 +429,7 @@
               </button>
               <!-- Toggle Status Button -->
               <button
+                v-if="!row.read_only"
                 @click="toggleKeyStatus(row)"
                 :class="[
                   'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
@@ -444,6 +444,7 @@
               </button>
               <!-- Edit Button -->
               <button
+                v-if="!row.read_only"
                 @click="editKey(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
@@ -452,6 +453,7 @@
               </button>
               <!-- Delete Button -->
               <button
+                v-if="!row.read_only"
                 @click="confirmDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
@@ -1234,9 +1236,6 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
-import EnterpriseSharedKeys from '@/components/keys/EnterpriseSharedKeys.vue'
-import { enterpriseAPI, type EnterpriseSharedKey } from '@/api/enterprise'
-import { extractApiErrorMessage } from '@/utils/apiError'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1385,10 +1384,10 @@ const columns = computed<Column[]>(() =>
 const apiKeys = ref<ApiKey[]>([])
 const selectedIds = ref<number[]>([])
 const showBulkEditModal = ref(false)
-const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
+const selectedApiKeys = computed(() => apiKeys.value.filter((key) => !key.read_only && selectedIds.value.includes(key.id)))
 
 const handleSelectionChange = (ids: Array<string | number>) => {
-  const visibleIds = new Set(apiKeys.value.map((key) => key.id))
+  const visibleIds = new Set(apiKeys.value.filter((key) => !key.read_only).map((key) => key.id))
   selectedIds.value = [...new Set(ids.map(Number))].filter((id) => visibleIds.has(id))
 }
 
@@ -1643,9 +1642,10 @@ const loadApiKeys = async () => {
     pagination.value.pages = response.pages
 
     // 用量统计要聚合 30 天的 usage_logs，可能比列表慢很多：不阻塞表格渲染，单独加载
-    usageLoading.value = response.items.length > 0
-    if (response.items.length > 0) {
-      void loadUsageStats(response.items.map((k) => k.id), signal)
+    const ownedKeyIDs = response.items.filter((key) => !key.read_only).map((key) => key.id)
+    usageLoading.value = ownedKeyIDs.length > 0
+    if (ownedKeyIDs.length > 0) {
+      void loadUsageStats(ownedKeyIDs, signal)
     }
   } catch (error) {
     if (isAbortError(error)) {
@@ -2115,36 +2115,18 @@ function formatResetTime(resetAt: string | null): string {
   return `${mins}m`
 }
 
-const receivedEnterpriseKeys = ref<EnterpriseSharedKey[]>([])
-
-async function loadReceivedEnterpriseKeys() {
-  try {
-    receivedEnterpriseKeys.value = await enterpriseAPI.receivedKeys()
-  } catch (cause) {
-    receivedEnterpriseKeys.value = []
-    appStore.showError(extractApiErrorMessage(cause, t('enterprise.error')))
-  }
-}
-
-function reloadKeysPage() {
-  void loadApiKeys()
-  void loadReceivedEnterpriseKeys()
-}
-
 onMounted(() => {
   loadSavedColumns()
-  reloadKeysPage()
+  loadApiKeys()
   loadGroups()
   loadUserGroupRates()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
-  window.addEventListener('focus', loadReceivedEnterpriseKeys)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', closeGroupSelector)
-  window.removeEventListener('focus', loadReceivedEnterpriseKeys)
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>

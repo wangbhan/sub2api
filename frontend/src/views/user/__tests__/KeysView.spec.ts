@@ -18,7 +18,6 @@ const {
   copyToClipboard,
   isCurrentStep,
   nextStep,
-  receivedKeys,
 } = vi.hoisted(() => ({
   listKeys: vi.fn(),
   updateKey: vi.fn(),
@@ -31,7 +30,6 @@ const {
   copyToClipboard: vi.fn(),
   isCurrentStep: vi.fn(),
   nextStep: vi.fn(),
-  receivedKeys: vi.fn(),
 }))
 
 const messages: Record<string, string> = {
@@ -78,10 +76,6 @@ vi.mock('@/api', () => ({
     getAvailable: getAvailableGroups,
     getUserGroupRates,
   },
-}))
-
-vi.mock('@/api/enterprise', () => ({
-  enterpriseAPI: { receivedKeys, revealKey: vi.fn() },
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -171,7 +165,7 @@ const DataTableStub = {
       <button data-test="sort-current-concurrency" @click="$emit('sort', 'current_concurrency', 'asc')">
         Sort Current Concurrency
       </button>
-      <div v-for="row in data" :key="row.id">
+      <div v-for="row in data" :key="row.id" :data-key-row="row.id">
         <div
           v-if="columns.some((col) => col.key === 'id')"
           data-test="key-id"
@@ -291,7 +285,6 @@ describe('user KeysView column settings', () => {
     copyToClipboard.mockReset()
     isCurrentStep.mockReset()
     nextStep.mockReset()
-    receivedKeys.mockReset().mockResolvedValue([])
 
     listKeys.mockResolvedValue({
       items: [createApiKey()],
@@ -307,13 +300,30 @@ describe('user KeysView column settings', () => {
     isCurrentStep.mockReturnValue(false)
   })
 
-  it('lists received enterprise keys separately from editable personal keys', async () => {
-    receivedKeys.mockResolvedValue([{ id: 22, name: 'Team credential', group_name: 'General models' }])
+  it('imports a shared row into CC Switch without offering management actions', async () => {
+    const shared = {
+      ...createApiKey(), id: 22, name: 'Team credential', key: 'sk-ent-member.v1.test',
+      enterprise: true, read_only: true,
+      group: { id: 4, name: 'General models', platform: 'openai' } as ApiKey['group'],
+    }
+    listKeys.mockResolvedValue({ items: [createApiKey(), shared], total: 2, page: 1, page_size: 20, pages: 1 })
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('enterprise.sharedKeys')
-    expect(wrapper.text()).toContain('Team credential')
-    expect(wrapper.text()).toContain('test-key')
-    expect(listKeys).toHaveBeenCalled()
+    const row = wrapper.get('[data-key-row="22"]')
+    expect(row.text()).toContain('Team credential')
+    expect(row.text()).toContain('enterprise.sharedKeyReadOnly')
+    expect(row.text()).not.toContain('common.edit')
+    expect(row.text()).not.toContain('common.delete')
+    expect(row.text()).not.toContain('keys.disable')
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      await row.get('[data-test="key-cc-switch"]').trigger('click')
+      const url = new URL(String(open.mock.calls[0][0]))
+      expect(url.protocol).toBe('ccswitch:')
+      expect(url.searchParams.get('app')).toBe('codex')
+      expect(url.searchParams.get('apiKey')).toBe(shared.key)
+    } finally {
+      open.mockRestore()
+    }
   })
 
   it.each([

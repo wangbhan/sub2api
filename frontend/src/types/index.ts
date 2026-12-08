@@ -755,6 +755,7 @@ export interface ApiKey {
   name: string
   group_id: number | null
   enterprise?: boolean
+  read_only?: boolean
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]

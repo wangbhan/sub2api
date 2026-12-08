@@ -50,6 +50,7 @@ type APIKey struct {
 	EnterpriseID        int64
 	EnterpriseMemberID  int64
 	Payer               *User
+	ReadOnly            bool
 
 	// Quota fields
 	Quota     float64    // Quota limit in USD (0 = unlimited)
@@ -71,7 +72,8 @@ type APIKey struct {
 const enterpriseKeyPrefix = "sk-ent.v1."
 
 func (k *APIKey) IsEnterpriseKey() bool {
-	return k != nil && (k.EnterpriseID != 0 || strings.HasPrefix(k.Key, enterpriseKeyPrefix))
+	return k != nil && (k.EnterpriseID != 0 || strings.HasPrefix(k.Key, enterpriseKeyPrefix) ||
+		strings.HasPrefix(k.Key, enterpriseMemberKeyPrefix))
 }
 
 func (k *APIKey) BillingUser() *User {
@@ -156,7 +158,9 @@ func (k *APIKey) EffectiveUsage7d() float64 {
 
 // APIKeyListFilters holds optional filtering parameters for listing API keys.
 type APIKeyListFilters struct {
-	Search  string
-	Status  string
-	GroupID *int64 // nil=不筛选, 0=无分组, >0=指定分组
+	Search                 string
+	Status                 string
+	GroupID                *int64 // nil=不筛选, 0=无分组, >0=指定分组
+	SharedKeyIDs           []int64
+	SharedKeySearchMatches []int64
 }

@@ -135,7 +135,7 @@ func (h *APIKeyHandler) List(c *gin.Context) {
 		}
 	}
 
-	keys, result, err := h.apiKeyService.List(c.Request.Context(), subject.UserID, params, filters)
+	keys, result, err := h.apiKeyService.ListForViewer(c.Request.Context(), subject.UserID, params, filters)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -145,6 +145,7 @@ func (h *APIKeyHandler) List(c *gin.Context) {
 	for i := range keys {
 		out = append(out, *dto.APIKeyFromService(&keys[i]).Localized(c.GetHeader("Accept-Language")))
 	}
+	c.Header("Cache-Control", "no-store")
 	response.Paginated(c, out, result.Total, page, pageSize)
 }
 

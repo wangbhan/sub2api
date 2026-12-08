@@ -21,8 +21,8 @@ export interface EnterpriseDashboard {
   } | null
   members: { id: number; user_id: number; email: string; status: MemberStatus }[]
   groups: { id: number; name: string; platform: string; enabled: boolean; eligible: boolean }[]
-  totals: { user_id: number; requests: number; cost_usd: number; tokens: number }[]
-  charges: { id: number; user_id: number; model: string; cost_usd: number; tokens: number | null; created_at: string }[]
+  totals: { user_id: number; requests: number; cost_usd: number; tokens: number; demo?: boolean }[]
+  charges: { id: number; user_id: number; model: string; cost_usd: number; tokens: number | null; created_at: string; demo?: boolean }[]
   invitations: { id: number; enterprise_name: string; expires_at: string }[]
   keys: EnterpriseSharedKey[]
 }

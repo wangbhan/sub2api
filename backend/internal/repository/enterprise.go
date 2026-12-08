@@ -245,9 +245,9 @@ func (r *apiKeyRepository) ListReceivedEnterpriseKeys(ctx context.Context, userI
 }
 
 func readSharedEnterpriseKeys(ctx context.Context, exec sqlQueryExecutor, userID int64, includeOwned bool) ([]service.EnterpriseSharedKey, error) {
-	const query = `SELECT k.id, k.name, g.name` + enterpriseSharedKeys + ` AND ($2 OR e.owner_user_id <> $1) ORDER BY k.id DESC`
+	const query = `SELECT k.id, k.name, g.name, m.id` + enterpriseSharedKeys + ` AND ($2 OR e.owner_user_id <> $1) ORDER BY k.id DESC`
 	return readEnterpriseRows(ctx, exec, query, []any{userID, includeOwned}, func(rows *sql.Rows, entry *service.EnterpriseSharedKey) error {
-		return rows.Scan(&entry.ID, &entry.Name, &entry.GroupName)
+		return rows.Scan(&entry.ID, &entry.Name, &entry.GroupName, &entry.MembershipID)
 	})
 }
 
@@ -325,18 +325,18 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 			return nil, err
 		}
 	}
-	const totals = `SELECT actor_user_id, count(*), sum(cost_usd), COALESCE(sum(tokens), 0) FROM enterprise_usage_charges
-	WHERE enterprise_id = $1 GROUP BY actor_user_id ORDER BY actor_user_id`
+	const totals = `SELECT actor_user_id, count(*), sum(cost_usd), COALESCE(sum(tokens), 0), is_demo FROM enterprise_usage_charges
+	WHERE enterprise_id = $1 GROUP BY actor_user_id, is_demo ORDER BY is_demo, actor_user_id`
 	dashboard.Totals, err = readEnterpriseRows(ctx, query, totals, []any{info.ID}, func(rows *sql.Rows, entry *service.EnterpriseUsageTotal) error {
-		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost, &entry.Tokens)
+		return rows.Scan(&entry.UserID, &entry.Requests, &entry.Cost, &entry.Tokens, &entry.Demo)
 	})
 	if err != nil {
 		return nil, err
 	}
-	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at FROM enterprise_usage_charges
+	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at, is_demo FROM enterprise_usage_charges
 	WHERE enterprise_id = $1 AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT 50`
 	dashboard.Charges, err = readEnterpriseRows(ctx, query, charges, []any{info.ID, before}, func(rows *sql.Rows, entry *service.EnterpriseCharge) error {
-		return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt)
+		return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt, &entry.Demo)
 	})
 	if err != nil {
 		return nil, err

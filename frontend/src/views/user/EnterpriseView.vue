@@ -51,6 +51,47 @@
         </section>
 
         <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+          <h2 class="font-semibold">{{ t('enterprise.usage') }}</h2>
+          <ul v-if="dashboard.totals.length" class="divide-y divide-gray-200 dark:divide-dark-700">
+            <li v-for="total in dashboard.totals" :key="`${total.user_id}-${Boolean(total.demo)}`" class="flex justify-between gap-2 py-2 text-sm">
+              <span class="min-w-0 break-all">
+                {{ memberName(total.user_id) }}
+                <span v-if="total.demo" class="ml-1 text-xs font-medium text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
+              </span>
+              <span class="shrink-0 tabular-nums">
+                {{ formatTokens(total.tokens) }} {{ t('enterprise.tokens') }} ·
+                {{ usd(total.cost_usd) }} · {{ t('enterprise.requestCount', { count: total.requests }) }}
+              </span>
+            </li>
+          </ul>
+          <div v-if="dashboard.charges.length" class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-sm">
+              <thead class="text-gray-500"><tr>
+                <th scope="col" class="px-2 py-2">{{ t('enterprise.time') }}</th>
+                <th scope="col" class="px-2 py-2">{{ t('enterprise.member') }}</th>
+                <th scope="col" class="px-2 py-2">{{ t('enterprise.model') }}</th>
+                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.tokens') }}</th>
+                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.cost') }}</th>
+              </tr></thead>
+              <tbody class="divide-y divide-gray-200 dark:divide-dark-700">
+                <tr v-for="charge in dashboard.charges" :key="charge.id">
+                  <td class="whitespace-nowrap px-2 py-2">{{ timestamp(charge.created_at) }}</td>
+                  <td class="max-w-64 break-all px-2 py-2">{{ memberName(charge.user_id) }}</td>
+                  <td class="max-w-64 break-all px-2 py-2">
+                    {{ charge.model }}
+                    <span v-if="charge.demo" class="ml-1 text-xs font-medium text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
+                  </td>
+                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ formatTokens(charge.tokens) }}</td>
+                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ usd(charge.cost_usd) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="text-sm text-gray-500">{{ t('enterprise.noUsage') }}</p>
+          <button v-if="hasMore" :disabled="busy" class="btn btn-secondary" @click="loadMore">{{ t('enterprise.loadMore') }}</button>
+        </section>
+
+        <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
           <h2 class="font-semibold">{{ t('enterprise.members') }}</h2>
           <p v-if="!dashboard.enterprise_account" class="text-sm text-gray-500">{{ t('enterprise.accountRequired') }}</p>
           <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="sendInvite">
@@ -112,40 +153,6 @@
           class="border-t border-gray-200 pt-4 dark:border-dark-700"
         />
 
-        <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-          <h2 class="font-semibold">{{ t('enterprise.usage') }}</h2>
-          <ul v-if="dashboard.totals.length" class="divide-y divide-gray-200 dark:divide-dark-700">
-            <li v-for="total in dashboard.totals" :key="total.user_id" class="flex justify-between gap-2 py-2 text-sm">
-              <span class="min-w-0 break-all">{{ memberName(total.user_id) }}</span>
-              <span class="shrink-0 tabular-nums">
-                {{ formatTokens(total.tokens) }} {{ t('enterprise.tokens') }} ·
-                {{ usd(total.cost_usd) }} · {{ t('enterprise.requestCount', { count: total.requests }) }}
-              </span>
-            </li>
-          </ul>
-          <div v-if="dashboard.charges.length" class="overflow-x-auto">
-            <table class="w-full border-collapse text-left text-sm">
-              <thead class="text-gray-500"><tr>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.time') }}</th>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.member') }}</th>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.model') }}</th>
-                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.tokens') }}</th>
-                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.cost') }}</th>
-              </tr></thead>
-              <tbody class="divide-y divide-gray-200 dark:divide-dark-700">
-                <tr v-for="charge in dashboard.charges" :key="charge.id">
-                  <td class="whitespace-nowrap px-2 py-2">{{ timestamp(charge.created_at) }}</td>
-                  <td class="max-w-64 break-all px-2 py-2">{{ memberName(charge.user_id) }}</td>
-                  <td class="max-w-64 break-all px-2 py-2">{{ charge.model }}</td>
-                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ formatTokens(charge.tokens) }}</td>
-                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ usd(charge.cost_usd) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-else class="text-sm text-gray-500">{{ t('enterprise.noUsage') }}</p>
-          <button v-if="hasMore" :disabled="busy" class="btn btn-secondary" @click="loadMore">{{ t('enterprise.loadMore') }}</button>
-        </section>
       </template>
 
       <ConfirmDialog

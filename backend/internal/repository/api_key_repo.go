@@ -456,12 +456,19 @@ func (r *apiKeyRepository) deleteWithTombstone(ctx context.Context, exec *dbent.
 }
 
 func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
-	q := r.activeQuery().Where(apikey.UserIDEQ(userID))
+	owned := apikey.UserIDEQ(userID)
+	q := r.activeQuery()
+	if len(filters.SharedKeyIDs) > 0 {
+		q = q.Where(apikey.Or(owned, apikey.IDIn(filters.SharedKeyIDs...)))
+	} else {
+		q = q.Where(owned)
+	}
 
 	if filters.Search != "" {
 		q = q.Where(apikey.Or(
 			apikey.NameContainsFold(filters.Search),
-			apikey.KeyContainsFold(filters.Search),
+			apikey.And(owned, apikey.KeyContainsFold(filters.Search)),
+			apikey.IDIn(filters.SharedKeySearchMatches...),
 		))
 	}
 	if filters.Status != "" {

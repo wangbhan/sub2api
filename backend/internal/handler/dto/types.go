@@ -60,6 +60,7 @@ type APIKey struct {
 	Name        string     `json:"name"`
 	GroupID     *int64     `json:"group_id"`
 	Enterprise  bool       `json:"enterprise,omitempty"`
+	ReadOnly    bool       `json:"read_only,omitempty"`
 	Status      string     `json:"status"`
 	IPWhitelist []string   `json:"ip_whitelist"`
 	IPBlacklist []string   `json:"ip_blacklist"`

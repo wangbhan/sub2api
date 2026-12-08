@@ -50,6 +50,7 @@ type EnterpriseCharge struct {
 	Model     string    `json:"model"`
 	Cost      float64   `json:"cost_usd"`
 	Tokens    *int64    `json:"tokens"`
+	Demo      bool      `json:"demo,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -58,6 +59,7 @@ type EnterpriseUsageTotal struct {
 	Requests int64   `json:"requests"`
 	Cost     float64 `json:"cost_usd"`
 	Tokens   int64   `json:"tokens"`
+	Demo     bool    `json:"demo,omitempty"`
 }
 
 type EnterpriseInvitation struct {
@@ -67,9 +69,10 @@ type EnterpriseInvitation struct {
 }
 
 type EnterpriseSharedKey struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	GroupName string `json:"group_name"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	GroupName    string `json:"group_name"`
+	MembershipID int64  `json:"-"`
 }
 
 type EnterpriseKeyAccess struct {

@@ -632,6 +632,47 @@ func (s *APIKeyService) List(ctx context.Context, userID int64, params paginatio
 	return keys, pagination, nil
 }
 
+// ListForViewer includes keys shared with the authenticated viewer in their personal key list.
+func (s *APIKeyService) ListForViewer(ctx context.Context, userID int64, params pagination.PaginationParams, filters APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
+	shared, err := s.ListReceivedEnterpriseKeys(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(shared) == 0 || s.cfg.JWT.Secret == "" {
+		return s.List(ctx, userID, params, filters)
+	}
+	credentials := make(map[int64]string, len(shared))
+	for _, entry := range shared {
+		credential := (enterpriseMemberIdentity{keyID: entry.ID, userID: userID, membershipID: entry.MembershipID}).credential(s.cfg.JWT.Secret)
+		credentials[entry.ID] = credential
+		filters.SharedKeyIDs = append(filters.SharedKeyIDs, entry.ID)
+		if filters.Search != "" && strings.Contains(strings.ToLower(credential), strings.ToLower(filters.Search)) {
+			filters.SharedKeySearchMatches = append(filters.SharedKeySearchMatches, entry.ID)
+		}
+	}
+	keys, result, err := s.List(ctx, userID, params, filters)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range keys {
+		key := &keys[i]
+		if key.UserID == userID {
+			continue
+		}
+		credential, ok := credentials[key.ID]
+		if !ok {
+			return nil, nil, ErrEnterpriseAccess
+		}
+		key.Key = credential
+		key.UserID = userID
+		key.User = nil
+		key.LastUsedAt = nil
+		key.LastUsedIP = nil
+		key.ReadOnly = true
+	}
+	return keys, result, nil
+}
+
 func (s *APIKeyService) listByCurrentConcurrency(ctx context.Context, userID int64, params pagination.PaginationParams, filters APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
 	repo, ok := s.apiKeyRepo.(apiKeyAllByUserIDLister)
 	if !ok {

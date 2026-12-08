@@ -1,0 +1,1 @@
+ALTER TABLE enterprise_usage_charges ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE;
