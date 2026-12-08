@@ -10,33 +10,44 @@ import (
 	"github.com/lib/pq"
 )
 
-func (r *apiKeyRepository) GetEnterpriseUsage(ctx context.Context, ownerID int64, filter service.EnterpriseUsageFilter) (*service.EnterpriseUsagePage, error) {
-	// The summary and detail rows must reflect the same settled charges.
+func (r *apiKeyRepository) GetEnterpriseUsage(ctx context.Context, viewerID int64, filter service.EnterpriseUsageFilter) (*service.EnterpriseUsagePage, error) {
+	// Resolve visibility and read all report data from the same snapshot.
 	tx, err := r.client.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	query := tx.Client()
-	page := &service.EnterpriseUsagePage{Totals: []service.EnterpriseMemberUsage{}}
-	const ownedEnterprise = `SELECT e.id, e.name FROM enterprises e JOIN users u ON u.id = e.owner_user_id
-		WHERE e.owner_user_id = $1 AND u.status = 'active' AND u.deleted_at IS NULL`
+	page := &service.EnterpriseUsagePage{Members: []service.EnterpriseMember{}, Totals: []service.EnterpriseMemberUsage{}}
+	const visibleEnterprise = `SELECT e.id, e.name, e.owner_user_id = $1
+		FROM enterprises e JOIN users owner ON owner.id = e.owner_user_id
+		WHERE owner.status = 'active' AND owner.deleted_at IS NULL
+		AND (e.owner_user_id = $1 OR EXISTS (
+			SELECT 1 FROM enterprise_members m JOIN users viewer ON viewer.id = m.user_id
+			WHERE m.enterprise_id = e.id AND m.user_id = $1 AND m.status = 'active'
+			AND viewer.status = 'active' AND viewer.deleted_at IS NULL
+		))`
 	var enterpriseID int64
-	if err := scanSingleRow(ctx, query, ownedEnterprise, []any{ownerID}, &enterpriseID, &page.Name); err != nil {
+	if err := scanSingleRow(ctx, query, visibleEnterprise, []any{viewerID}, &enterpriseID, &page.Name, &page.IsOwner); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, service.ErrEnterpriseAccess
 		}
 		return nil, err
 	}
-	// Retain historical members and use the latest membership for rejoined users.
-	const members = `SELECT id, user_id, email, status FROM (
-		SELECT DISTINCT ON (m.user_id) m.id, m.user_id, u.email, m.status
-		FROM enterprise_members m JOIN users u ON u.id = m.user_id
-		WHERE m.enterprise_id = $1 ORDER BY m.user_id, m.id DESC
-	) latest ORDER BY lower(email), user_id`
-	page.Members, err = readEnterpriseRows(ctx, query, members, []any{enterpriseID}, scanEnterpriseMember)
-	if err != nil {
-		return nil, err
+	if page.IsOwner {
+		// Retain historical members and use the latest membership for rejoined users.
+		const members = `SELECT id, user_id, email, status FROM (
+			SELECT DISTINCT ON (m.user_id) m.id, m.user_id, u.email, m.status
+			FROM enterprise_members m JOIN users u ON u.id = m.user_id
+			WHERE m.enterprise_id = $1 ORDER BY m.user_id, m.id DESC
+		) latest ORDER BY lower(email), user_id`
+		page.Members, err = readEnterpriseRows(ctx, query, members, []any{enterpriseID}, scanEnterpriseMember)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Member-provided filters cannot widen the ledger scope.
+		filter.UserIDs = []int64{viewerID}
 	}
 	const ledger = ` FROM enterprise_usage_charges
 		WHERE enterprise_id = $1 AND NOT is_demo

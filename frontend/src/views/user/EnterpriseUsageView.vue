@@ -3,7 +3,7 @@
     <div class="space-y-6" :aria-busy="loading">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('enterprise.usagePage') }}</h1>
+          <h1 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t(usage?.is_owner === false ? 'enterprise.myUsagePage' : 'enterprise.usagePage') }}</h1>
           <p v-if="usage" class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ usage.name }}</p>
         </div>
         <RouterLink :to="{ name: 'Enterprise' }" class="btn btn-secondary">{{ t('enterprise.title') }}</RouterLink>
@@ -14,9 +14,9 @@
           <span class="text-sm font-medium">{{ t('admin.dashboard.timeRange') }}</span>
           <DateRangePicker v-model:start-date="startDate" v-model:end-date="endDate" @change="reloadFromFirstPage" />
         </div>
-        <details v-if="usage" ref="memberPicker" class="relative">
+        <details v-if="usage?.is_owner" ref="memberPicker" class="relative">
           <summary class="btn btn-secondary cursor-pointer list-none" @click="prepareMemberSelection">
-            <span>{{ selectedIds.length ? t('enterprise.selectedMembers', { count: selectedIds.length }) : t('enterprise.allMembers') }}</span>
+            <span class="max-w-56 truncate">{{ memberFilterLabel }}</span>
             <Icon name="chevronDown" size="sm" />
           </summary>
           <form class="card absolute left-0 z-20 mt-2 w-72 max-w-[80vw] space-y-3 p-3 shadow-lg" @submit.prevent="applyMemberFilter">
@@ -68,10 +68,14 @@
           </div>
         </section>
 
-        <section class="space-y-3">
+        <section v-if="usage.is_owner" class="space-y-3">
           <h2 class="text-base font-semibold">{{ t('enterprise.memberTotals') }}</h2>
           <DataTable :columns="totalColumns" :data="usage.totals" :loading="loading" row-key="user_id">
-            <template #cell-user_id="{ value }"><span class="break-all">{{ memberName(value) }}</span></template>
+            <template #cell-user_id="{ value }">
+              <button type="button" class="break-all text-left text-primary-600 hover:underline dark:text-primary-400" @click="selectMembers([value])">
+                {{ memberName(value) }}
+              </button>
+            </template>
             <template #cell-tokens="{ row }">
               <span v-if="row.unknown_token_requests === row.requests">—</span>
               <span v-else :title="row.unknown_token_requests ? unknownTokens(row.unknown_token_requests) : undefined">{{ number(row.tokens) }}</span>
@@ -147,6 +151,12 @@ const endpointStats = computed(() => charts.value?.endpoints.map((point) => ({
 const trendData = computed(() => charts.value?.trend.map((point) => ({ ...point, date: point.label })) ?? [])
 
 const memberNames = computed(() => new Map(usage.value?.members.map((member) => [member.user_id, member.email])))
+const memberFilterLabel = computed(() => {
+  if (selectedIds.value.length === 1) return memberName(selectedIds.value[0])
+  return selectedIds.value.length
+    ? t('enterprise.selectedMembers', { count: selectedIds.value.length })
+    : t('enterprise.allMembers')
+})
 const visibleMembers = computed(() => {
   const search = memberSearch.value.trim().toLowerCase()
   return usage.value?.members.filter((member) => member.email.toLowerCase().includes(search)) ?? []
@@ -181,7 +191,7 @@ const chargeColumns = computed<Column[]>(() => [
   { key: 'model', label: t('enterprise.model') },
   { key: 'tokens', label: t('enterprise.tokens'), formatter: (value: number | null) => value === null ? '—' : number(value), class: 'tabular-nums' },
   { key: 'cost_usd', label: t('enterprise.cost'), formatter: usd, class: 'tabular-nums' },
-])
+].filter((column) => usage.value?.is_owner || column.key !== 'user_id'))
 
 function number(value: number) { return decimal.value.format(value) }
 function usd(value: number) { return currency.value.format(value) }
@@ -195,11 +205,15 @@ function prepareMemberSelection() {
 }
 
 function applyMemberFilter() {
-  selectedIds.value = [...draftIds.value]
+  selectMembers(draftIds.value)
   if (memberPicker.value) {
     memberPicker.value.open = false
     memberPicker.value.querySelector('summary')?.focus()
   }
+}
+
+function selectMembers(ids: number[]) {
+  selectedIds.value = [...ids]
   reloadFromFirstPage()
 }
 

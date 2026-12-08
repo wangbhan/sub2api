@@ -23,6 +23,7 @@ const zero = { requests: 0, tokens: 0, cost_usd: 0, unknown_token_requests: 0 }
 const emptyCharts = { models: [], groups: [], endpoints: [], trend: [] }
 const response: EnterpriseUsagePage = {
   name: 'Team',
+  is_owner: true,
   members: [
     { id: 11, user_id: 101, email: 'alice@example.test', status: 'active' },
     { id: 12, user_id: 102, email: 'bob@example.test', status: 'removed' },
@@ -37,10 +38,16 @@ const response: EnterpriseUsagePage = {
 function mountPage() {
   return mount(EnterpriseUsageView, {
     global: {
-      stubs: [
-        'DataTable', 'DateRangePicker', 'Pagination', 'RouterLink', 'Icon',
-        'ModelDistributionChart', 'GroupDistributionChart', 'EndpointDistributionChart', 'TokenUsageTrend',
-      ],
+      stubs: {
+        DataTable: {
+          props: ['columns', 'data', 'loading', 'rowKey'],
+          template: `<div v-for="row in data" :key="row.id ?? row.user_id">
+            <slot v-if="columns.some(column => column.key === 'user_id')" name="cell-user_id" :value="row.user_id" />
+          </div>`,
+        },
+        DateRangePicker: true, Pagination: true, RouterLink: true, Icon: true,
+        ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true, TokenUsageTrend: true,
+      },
     },
   })
 }
@@ -72,6 +79,32 @@ describe('EnterpriseUsageView', () => {
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(request()).toMatchObject({ userIds: [], page: 1 })
+  })
+
+  it('filters the owner report when a member is selected from the totals', async () => {
+    usage.mockReset()
+    usage.mockResolvedValue({ ...response, totals: [{ user_id: 101, ...zero, requests: 1 }] })
+    const view = mountPage()
+    await flushPromises()
+
+    await view.get('button.text-primary-600').trigger('click')
+    await flushPromises()
+    expect(usage.mock.lastCall?.[0]).toMatchObject({ userIds: [101], page: 1 })
+    expect(view.get('summary').text()).toContain('alice@example.test')
+    view.unmount()
+  })
+
+  it('shows member usage without a team selector or team totals', async () => {
+    usage.mockReset()
+    usage.mockResolvedValue({ ...response, is_owner: false, members: [], actual: { ...zero, requests: 1, cost_usd: 0.25 } })
+    const view = mountPage()
+    await flushPromises()
+
+    expect(view.get('h1').text()).toBe('enterprise.myUsagePage')
+    expect(view.find('summary').exists()).toBe(false)
+    expect(view.text()).not.toContain('enterprise.memberTotals')
+    expect(view.text()).toContain('$0.25')
+    view.unmount()
   })
 
   it('shows actual totals and all four usage charts', async () => {

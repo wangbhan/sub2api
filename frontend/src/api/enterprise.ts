@@ -49,6 +49,7 @@ interface EnterpriseUsageCharts {
 
 export interface EnterpriseUsagePage {
   name: string
+  is_owner: boolean
   members: EnterpriseMember[]
   totals: (EnterpriseUsageMetrics & { user_id: number })[]
   actual: EnterpriseUsageMetrics

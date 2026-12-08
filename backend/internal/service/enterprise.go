@@ -83,6 +83,7 @@ type EnterpriseMemberUsage struct {
 
 type EnterpriseUsagePage struct {
 	Name         string                  `json:"name"`
+	IsOwner      bool                    `json:"is_owner"`
 	Members      []EnterpriseMember      `json:"members"`
 	Totals       []EnterpriseMemberUsage `json:"totals"`
 	Actual       EnterpriseUsageMetrics  `json:"actual"`

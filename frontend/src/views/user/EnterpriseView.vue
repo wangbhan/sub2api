@@ -45,13 +45,13 @@
       </div>
 
       <template v-if="dashboard && company">
-        <section v-if="company.is_owner" class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-          <div>
+        <section v-if="company.is_owner || company.status === 'active'" class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+          <div v-if="company.is_owner">
             <h2 class="font-semibold">{{ t('enterprise.sharedBalance') }}</h2>
             <p class="mt-1 text-2xl font-semibold tabular-nums">{{ usd(company.balance ?? 0) }}</p>
           </div>
           <RouterLink :to="{ name: 'EnterpriseUsage' }" class="btn btn-primary">
-            {{ t('enterprise.usagePage') }}
+            {{ t(company.is_owner ? 'enterprise.usagePage' : 'enterprise.myUsagePage') }}
           </RouterLink>
         </section>
 
