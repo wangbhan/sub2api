@@ -240,6 +240,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/enterprise/usage',
+    name: 'EnterpriseUsage',
+    component: () => import('@/views/user/EnterpriseUsageView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Enterprise Usage',
+      titleKey: 'enterprise.usagePage'
+    }
+  },
+  {
     path: '/usage',
     name: 'Usage',
     component: () => import('@/views/user/UsageView.vue'),

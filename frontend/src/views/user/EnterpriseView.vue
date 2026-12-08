@@ -45,50 +45,14 @@
       </div>
 
       <template v-if="dashboard && company">
-        <section v-if="company.is_owner" class="border-t border-gray-200 pt-4 dark:border-dark-700">
-          <h2 class="font-semibold">{{ t('enterprise.sharedBalance') }}</h2>
-          <p class="mt-1 text-2xl font-semibold tabular-nums">{{ usd(company.balance ?? 0) }}</p>
-        </section>
-
-        <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-          <h2 class="font-semibold">{{ t('enterprise.usage') }}</h2>
-          <ul v-if="dashboard.totals.length" class="divide-y divide-gray-200 dark:divide-dark-700">
-            <li v-for="total in dashboard.totals" :key="`${total.user_id}-${Boolean(total.demo)}`" class="flex justify-between gap-2 py-2 text-sm">
-              <span class="min-w-0 break-all">
-                {{ memberName(total.user_id) }}
-                <span v-if="total.demo" class="ml-1 text-xs font-medium text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
-              </span>
-              <span class="shrink-0 tabular-nums">
-                {{ formatTokens(total.tokens) }} {{ t('enterprise.tokens') }} ·
-                {{ usd(total.cost_usd) }} · {{ t('enterprise.requestCount', { count: total.requests }) }}
-              </span>
-            </li>
-          </ul>
-          <div v-if="dashboard.charges.length" class="overflow-x-auto">
-            <table class="w-full border-collapse text-left text-sm">
-              <thead class="text-gray-500"><tr>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.time') }}</th>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.member') }}</th>
-                <th scope="col" class="px-2 py-2">{{ t('enterprise.model') }}</th>
-                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.tokens') }}</th>
-                <th scope="col" class="px-2 py-2 text-right">{{ t('enterprise.cost') }}</th>
-              </tr></thead>
-              <tbody class="divide-y divide-gray-200 dark:divide-dark-700">
-                <tr v-for="charge in dashboard.charges" :key="charge.id">
-                  <td class="whitespace-nowrap px-2 py-2">{{ timestamp(charge.created_at) }}</td>
-                  <td class="max-w-64 break-all px-2 py-2">{{ memberName(charge.user_id) }}</td>
-                  <td class="max-w-64 break-all px-2 py-2">
-                    {{ charge.model }}
-                    <span v-if="charge.demo" class="ml-1 text-xs font-medium text-amber-700 dark:text-amber-400">{{ t('enterprise.demoUsage') }}</span>
-                  </td>
-                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ formatTokens(charge.tokens) }}</td>
-                  <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums">{{ usd(charge.cost_usd) }}</td>
-                </tr>
-              </tbody>
-            </table>
+        <section v-if="company.is_owner" class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+          <div>
+            <h2 class="font-semibold">{{ t('enterprise.sharedBalance') }}</h2>
+            <p class="mt-1 text-2xl font-semibold tabular-nums">{{ usd(company.balance ?? 0) }}</p>
           </div>
-          <p v-else class="text-sm text-gray-500">{{ t('enterprise.noUsage') }}</p>
-          <button v-if="hasMore" :disabled="busy" class="btn btn-secondary" @click="loadMore">{{ t('enterprise.loadMore') }}</button>
+          <RouterLink :to="{ name: 'EnterpriseUsage' }" class="btn btn-primary">
+            {{ t('enterprise.usagePage') }}
+          </RouterLink>
         </section>
 
         <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
@@ -182,7 +146,6 @@ const { t, locale } = useI18n()
 const dashboard = ref<EnterpriseDashboard | null>(null)
 const company = computed(() => dashboard.value?.enterprise)
 const enabledGroups = computed(() => dashboard.value?.groups.filter((group) => group.enabled && group.eligible) ?? [])
-const memberNames = computed(() => new Map(dashboard.value?.members.map((member) => [member.user_id, member.email])))
 const busy = ref(false)
 const error = ref('')
 const enterpriseName = ref('')
@@ -191,19 +154,12 @@ const invitedEmail = ref('')
 const memberToRemove = ref<number | null>(null)
 const keyName = ref('')
 const keyGroup = ref<number | ''>('')
-const hasMore = ref(false)
 const moneyFormatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'USD', maximumFractionDigits: 8,
 }))
-const tokenFormatter = computed(() => new Intl.NumberFormat(locale.value))
 
 function usd(amount: number) { return moneyFormatter.value.format(amount) }
-function formatTokens(tokens: number | null) { return tokens === null ? '—' : tokenFormatter.value.format(tokens) }
 function timestamp(value: string) { return new Date(value).toLocaleString(locale.value) }
-function memberName(id: number) {
-  return memberNames.value.get(id) ?? `#${id}`
-}
-
 async function run(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -220,13 +176,8 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-async function load(before = 0) {
-  const data = await enterpriseAPI.dashboard(before)
-  hasMore.value = data.charges.length === 50
-  if (before && dashboard.value?.enterprise?.id === data.enterprise?.id) {
-    data.charges = [...(dashboard.value?.charges ?? []), ...data.charges]
-  }
-  dashboard.value = data
+async function load() {
+  dashboard.value = await enterpriseAPI.dashboard()
   if (!enabledGroups.value.some((group) => group.id === keyGroup.value)) keyGroup.value = ''
 }
 
@@ -245,12 +196,6 @@ function respondToInvite(id: number, accept: boolean) {
     await enterpriseAPI.respondToInvite(id, accept)
     await load()
   })
-}
-
-function loadMore() {
-  const charges = dashboard.value?.charges ?? []
-  const oldest = charges[charges.length - 1]
-  if (oldest) void run(() => load(oldest.id))
 }
 
 function changeMember(id: number, status: MemberStatus) {

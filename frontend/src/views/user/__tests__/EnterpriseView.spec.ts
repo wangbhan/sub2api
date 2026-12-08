@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EnterpriseDashboard } from '@/api/enterprise'
 import EnterpriseView from '../EnterpriseView.vue'
@@ -23,7 +23,7 @@ function makeDashboard(overrides: Partial<EnterpriseDashboard>): EnterpriseDashb
 }
 
 function mountPage() {
-  return mount(EnterpriseView, { global: { stubs: ['Icon', 'RouterLink', 'ConfirmDialog'] } })
+  return mount(EnterpriseView, { global: { stubs: { Icon: true, RouterLink: RouterLinkStub, ConfirmDialog: true } } })
 }
 
 describe('EnterpriseView', () => {
@@ -39,6 +39,7 @@ describe('EnterpriseView', () => {
     await flushPromises()
     expect(view.text()).not.toContain('enterprise.sharedBalance')
     expect(view.text()).not.toContain('enterprise.members')
+    expect(view.text()).not.toContain('enterprise.usagePage')
     expect(view.find('#enterprise-key-name').exists()).toBe(false)
     expect(revealKey).not.toHaveBeenCalled()
     await view.findAll('button').find(button => button.text() === 'enterprise.revealKey')!.trigger('click')
@@ -78,18 +79,13 @@ describe('EnterpriseView', () => {
     expect(dashboard).toHaveBeenCalledTimes(2)
   })
 
-  it('shows the member token count and charge on the owner dashboard', async () => {
+  it('links the owner to the dedicated enterprise usage page', async () => {
     dashboard.mockResolvedValue(makeDashboard({
       enterprise: { ...company, is_owner: true },
       members: [{ id: 5, user_id: 3, email: 'member@example.com', status: 'active' }],
-      totals: [{ user_id: 3, requests: 2, cost_usd: 0.0125, tokens: 3000, demo: true }],
-      charges: [{ id: 1, user_id: 3, cost_usd: 0.0125, tokens: 3000, model: 'fixture', demo: true, created_at: '2026-12-08T00:00:00Z' }],
     }))
     const view = mountPage()
     await flushPromises()
-    expect(view.text()).toContain('member@example.com')
-    expect(view.text()).toContain('3,000')
-    expect(view.text()).toContain('$0.0125')
-    expect(view.text()).toContain('enterprise.demoUsage')
+    expect(view.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'EnterpriseUsage' })
   })
 })

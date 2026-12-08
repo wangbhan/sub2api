@@ -298,9 +298,7 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 	if info.IsOwner {
 		const members = `SELECT m.id, m.user_id, u.email, m.status FROM enterprise_members m JOIN users u ON u.id = m.user_id
 		WHERE m.enterprise_id = $1 ORDER BY m.id`
-		dashboard.Members, err = readEnterpriseRows(ctx, query, members, []any{info.ID}, func(rows *sql.Rows, entry *service.EnterpriseMember) error {
-			return rows.Scan(&entry.ID, &entry.UserID, &entry.Email, &entry.Status)
-		})
+		dashboard.Members, err = readEnterpriseRows(ctx, query, members, []any{info.ID}, scanEnterpriseMember)
 		if err != nil {
 			return nil, err
 		}
@@ -335,13 +333,19 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 	}
 	const charges = `SELECT id, actor_user_id, model, cost_usd, tokens, created_at, is_demo FROM enterprise_usage_charges
 	WHERE enterprise_id = $1 AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT 50`
-	dashboard.Charges, err = readEnterpriseRows(ctx, query, charges, []any{info.ID, before}, func(rows *sql.Rows, entry *service.EnterpriseCharge) error {
-		return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt, &entry.Demo)
-	})
+	dashboard.Charges, err = readEnterpriseRows(ctx, query, charges, []any{info.ID, before}, scanEnterpriseCharge)
 	if err != nil {
 		return nil, err
 	}
 	return dashboard, tx.Commit()
+}
+
+func scanEnterpriseMember(rows *sql.Rows, entry *service.EnterpriseMember) error {
+	return rows.Scan(&entry.ID, &entry.UserID, &entry.Email, &entry.Status)
+}
+
+func scanEnterpriseCharge(rows *sql.Rows, entry *service.EnterpriseCharge) error {
+	return rows.Scan(&entry.ID, &entry.UserID, &entry.Model, &entry.Cost, &entry.Tokens, &entry.CreatedAt, &entry.Demo)
 }
 
 func requireEnterpriseRow(result sql.Result, err, empty error) error {

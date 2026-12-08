@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -55,6 +57,40 @@ func (h *APIKeyHandler) EnterpriseDashboard(c *gin.Context) {
 			return nil, service.ErrEnterpriseInput
 		}
 		return h.apiKeyService.EnterpriseDashboard(ctx, userID, before)
+	})
+}
+
+func (h *APIKeyHandler) EnterpriseUsage(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	withEnterpriseSubject(c, func(ctx context.Context, userID int64) (any, error) {
+		page, size := response.ParsePagination(c)
+		filter := service.EnterpriseUsageFilter{Limit: size, Offset: (page - 1) * size}
+		if ids := c.Query("user_ids"); ids != "" {
+			for _, raw := range strings.Split(ids, ",") {
+				id, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil || id <= 0 {
+					return nil, service.ErrEnterpriseInput
+				}
+				filter.UserIDs = append(filter.UserIDs, id)
+			}
+		}
+		userTZ := c.Query("timezone")
+		if raw := c.Query("start_date"); raw != "" {
+			start, err := timezone.ParseInUserLocation("2006-01-02", raw, userTZ)
+			if err != nil {
+				return nil, service.ErrEnterpriseInput
+			}
+			filter.Start = &start
+		}
+		if raw := c.Query("end_date"); raw != "" {
+			end, err := timezone.ParseInUserLocation("2006-01-02", raw, userTZ)
+			if err != nil || (filter.Start != nil && end.Before(*filter.Start)) {
+				return nil, service.ErrEnterpriseInput
+			}
+			end = end.AddDate(0, 0, 1)
+			filter.End = &end
+		}
+		return h.apiKeyService.EnterpriseUsage(ctx, userID, filter)
 	})
 }
 

@@ -9,6 +9,48 @@ export interface EnterpriseSharedKey {
   group_name: string
 }
 
+interface EnterpriseMember {
+  id: number
+  user_id: number
+  email: string
+  status: MemberStatus
+}
+
+interface EnterpriseCharge {
+  id: number
+  user_id: number
+  model: string
+  cost_usd: number
+  tokens: number | null
+  created_at: string
+  demo?: boolean
+}
+
+interface EnterpriseUsageMetrics {
+  requests: number
+  cost_usd: number
+  tokens: number
+  unknown_token_requests: number
+}
+
+export interface EnterpriseUsagePage {
+  name: string
+  members: EnterpriseMember[]
+  totals: (EnterpriseUsageMetrics & { user_id: number; demo?: boolean })[]
+  actual: EnterpriseUsageMetrics
+  demo: EnterpriseUsageMetrics
+  charges: EnterpriseCharge[]
+  total: number
+}
+
+interface EnterpriseUsageQuery {
+  userIds: number[]
+  startDate: string
+  endDate: string
+  page: number
+  pageSize: number
+}
+
 export interface EnterpriseDashboard {
   enterprise_account: boolean
   enterprise: {
@@ -19,10 +61,10 @@ export interface EnterpriseDashboard {
     status: MemberStatus
     balance?: number
   } | null
-  members: { id: number; user_id: number; email: string; status: MemberStatus }[]
+  members: EnterpriseMember[]
   groups: { id: number; name: string; platform: string; enabled: boolean; eligible: boolean }[]
   totals: { user_id: number; requests: number; cost_usd: number; tokens: number; demo?: boolean }[]
-  charges: { id: number; user_id: number; model: string; cost_usd: number; tokens: number | null; created_at: string; demo?: boolean }[]
+  charges: EnterpriseCharge[]
   invitations: { id: number; enterprise_name: string; expires_at: string }[]
   keys: EnterpriseSharedKey[]
 }
@@ -30,6 +72,19 @@ export interface EnterpriseDashboard {
 export const enterpriseAPI = {
   async dashboard(before = 0) {
     const { data } = await apiClient.get<EnterpriseDashboard>('/enterprise', { params: { before } })
+    return data
+  },
+  async usage(query: EnterpriseUsageQuery, signal?: AbortSignal) {
+    const { data } = await apiClient.get<EnterpriseUsagePage>('/enterprise/usage', {
+      signal,
+      params: {
+        user_ids: query.userIds.length ? query.userIds.join(',') : undefined,
+        start_date: query.startDate,
+        end_date: query.endDate,
+        page: query.page,
+        page_size: query.pageSize,
+      },
+    })
     return data
   },
   async create(name: string) {

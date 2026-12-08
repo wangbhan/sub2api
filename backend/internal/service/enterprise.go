@@ -62,6 +62,37 @@ type EnterpriseUsageTotal struct {
 	Demo     bool    `json:"demo,omitempty"`
 }
 
+type EnterpriseUsageFilter struct {
+	UserIDs []int64
+	Start   *time.Time
+	End     *time.Time
+	Limit   int
+	Offset  int
+}
+
+type EnterpriseUsageMetrics struct {
+	Requests             int64   `json:"requests"`
+	Cost                 float64 `json:"cost_usd"`
+	Tokens               int64   `json:"tokens"`
+	UnknownTokenRequests int64   `json:"unknown_token_requests"`
+}
+
+type EnterpriseMemberUsage struct {
+	EnterpriseUsageMetrics
+	UserID int64 `json:"user_id"`
+	Demo   bool  `json:"demo,omitempty"`
+}
+
+type EnterpriseUsagePage struct {
+	Name    string                  `json:"name"`
+	Members []EnterpriseMember      `json:"members"`
+	Totals  []EnterpriseMemberUsage `json:"totals"`
+	Actual  EnterpriseUsageMetrics  `json:"actual"`
+	Demo    EnterpriseUsageMetrics  `json:"demo"`
+	Charges []EnterpriseCharge      `json:"charges"`
+	Total   int64                   `json:"total"`
+}
+
 type EnterpriseInvitation struct {
 	ID             int64     `json:"id"`
 	EnterpriseName string    `json:"enterprise_name"`
@@ -98,6 +129,7 @@ type EnterpriseRepository interface {
 	SetEnterpriseAccount(context.Context, int64, bool) error
 	CreateEnterprise(context.Context, int64, string) error
 	GetEnterpriseDashboard(context.Context, int64, int64) (*EnterpriseDashboard, error)
+	GetEnterpriseUsage(context.Context, int64, EnterpriseUsageFilter) (*EnterpriseUsagePage, error)
 	CreateEnterpriseInvite(context.Context, int64, string) error
 	RespondToEnterpriseInvite(context.Context, int64, int64, bool) error
 	GetEnterpriseKeyAccess(context.Context, int64, int64) (EnterpriseKeyAccess, error)
@@ -158,6 +190,14 @@ func (s *APIKeyService) EnterpriseDashboard(ctx context.Context, userID, before 
 		return nil, err
 	}
 	return repo.GetEnterpriseDashboard(ctx, userID, before)
+}
+
+func (s *APIKeyService) EnterpriseUsage(ctx context.Context, userID int64, filter EnterpriseUsageFilter) (*EnterpriseUsagePage, error) {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return nil, err
+	}
+	return repo.GetEnterpriseUsage(ctx, userID, filter)
 }
 
 func (s *APIKeyService) CreateEnterpriseInvite(ctx context.Context, userID int64, email string) error {
