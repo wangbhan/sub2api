@@ -1,6 +1,13 @@
 export default {
   enterprise: {
     title: '企业账号',
+    accountPermission: '企业账号权限',
+    accountPermissionHint: '授权后，用户可以创建企业，并以创建者身份邀请成员和创建企业 API Key。',
+    accountRequired: '请联系管理员开通企业账号权限。',
+    accountGranted: '已授权为企业账号',
+    accountNotGranted: '尚未授权为企业账号',
+    grantAccount: '授予企业权限',
+    revokeAccount: '撤销企业权限',
     create: '创建企业',
     name: '企业名称',
     join: '加入企业',

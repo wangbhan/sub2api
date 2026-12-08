@@ -3,7 +3,14 @@ import type { ApiKey, CreateApiKeyRequest } from '@/types'
 
 export type MemberStatus = 'active' | 'disabled' | 'removed'
 
+export interface EnterpriseSharedKey {
+  id: number
+  name: string
+  group_name: string
+}
+
 export interface EnterpriseDashboard {
+  enterprise_account: boolean
   enterprise: {
     id: number
     owner_user_id: number
@@ -17,7 +24,7 @@ export interface EnterpriseDashboard {
   totals: { user_id: number; requests: number; cost_usd: number }[]
   charges: { id: number; user_id: number; model: string; cost_usd: number; created_at: string }[]
   invitations: { id: number; enterprise_name: string; expires_at: string }[]
-  keys: { id: number; name: string; group_name: string }[]
+  keys: EnterpriseSharedKey[]
 }
 
 export const enterpriseAPI = {
@@ -47,5 +54,9 @@ export const enterpriseAPI = {
   async revealKey(id: number) {
     const { data } = await apiClient.get<{ key: string }>(`/enterprise/keys/${id}/secret`)
     return data.key
+  },
+  async receivedKeys() {
+    const { data } = await apiClient.get<EnterpriseSharedKey[]>('/enterprise/keys')
+    return data
   },
 }

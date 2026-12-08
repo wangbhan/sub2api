@@ -3,11 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import UserEditModal from '../UserEditModal.vue'
 
-const { update, updateUserAttributeValues, showSuccess, showError } = vi.hoisted(() => ({
+const { update, updateUserAttributeValues, showSuccess, showError, getEnterpriseAccount, setEnterpriseAccount } = vi.hoisted(() => ({
   update: vi.fn(),
   updateUserAttributeValues: vi.fn(),
   showSuccess: vi.fn(),
-  showError: vi.fn()
+  showError: vi.fn(),
+  getEnterpriseAccount: vi.fn(),
+  setEnterpriseAccount: vi.fn(),
 }))
 
 vi.mock('@/api/admin', () => ({
@@ -16,6 +18,8 @@ vi.mock('@/api/admin', () => ({
     userAttributes: { updateUserAttributeValues }
   }
 }))
+
+vi.mock('@/api/admin/users', () => ({ getEnterpriseAccount, setEnterpriseAccount }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ showSuccess, showError })
@@ -60,6 +64,20 @@ describe('UserEditModal concurrency', () => {
     showSuccess.mockReset()
     showError.mockReset()
     update.mockResolvedValue({})
+    getEnterpriseAccount.mockReset().mockResolvedValue(false)
+    setEnterpriseAccount.mockReset()
+  })
+
+  it('lets an admin grant enterprise permission from the user edit dialog', async () => {
+    setEnterpriseAccount.mockResolvedValue(true)
+    const wrapper = mountModal(3)
+    await flushPromises()
+    expect(getEnterpriseAccount).toHaveBeenCalledWith(7)
+    await wrapper.findAll('button').find(button => button.text() === 'enterprise.grantAccount')!.trigger('click')
+    await flushPromises()
+    expect(setEnterpriseAccount).toHaveBeenCalledWith(7, true)
+    expect(wrapper.text()).toContain('enterprise.accountGranted')
+    expect(update).not.toHaveBeenCalled()
   })
 
   // Regression coverage for issue #5977: the gateway treats concurrency <= 0 as

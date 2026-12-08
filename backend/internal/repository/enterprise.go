@@ -16,21 +16,66 @@ const enterprisePublicGroup = `g.status = 'active' AND g.deleted_at IS NULL
 
 var _ service.EnterpriseRepository = (*apiKeyRepository)(nil)
 
-func (r *apiKeyRepository) CreateEnterprise(ctx context.Context, userID int64, name string) error {
-	const query = `WITH new_enterprise AS (
-		INSERT INTO enterprises (owner_user_id, name)
-		SELECT id, $2 FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL
-		ON CONFLICT (owner_user_id) DO NOTHING RETURNING id
+func (r *apiKeyRepository) GetEnterpriseAccount(ctx context.Context, userID int64) (bool, error) {
+	const query = `SELECT EXISTS (SELECT 1 FROM enterprise_account_grants WHERE user_id = $1)
+	FROM users WHERE id = $1 AND deleted_at IS NULL`
+	var enabled bool
+	err := scanSingleRow(ctx, r.sql, query, []any{userID}, &enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, service.ErrUserNotFound
+	}
+	return enabled, err
+}
+
+func (r *apiKeyRepository) SetEnterpriseAccount(ctx context.Context, userID int64, enabled bool) error {
+	const query = `WITH target AS (SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL),
+	granted AS (
+		INSERT INTO enterprise_account_grants (user_id) SELECT id FROM target WHERE $2
+		ON CONFLICT (user_id) DO NOTHING
+	), revoked AS (
+		DELETE FROM enterprise_account_grants WHERE NOT $2 AND user_id IN (SELECT id FROM target)
 	)
-	INSERT INTO enterprise_members (enterprise_id, user_id, status)
-	SELECT id, $1, 'active' FROM new_enterprise`
-	result, err := r.sql.ExecContext(ctx, query, userID, name)
-	return requireEnterpriseRow(result, translatePersistenceError(err, nil, service.ErrEnterpriseMembership), service.ErrEnterpriseMembership)
+	SELECT EXISTS (SELECT 1 FROM target)`
+	var found bool
+	if err := scanSingleRow(ctx, r.sql, query, []any{userID, enabled}, &found); err != nil {
+		return err
+	}
+	if !found {
+		return service.ErrUserNotFound
+	}
+	return nil
+}
+
+func (r *apiKeyRepository) CreateEnterprise(ctx context.Context, userID int64, name string) error {
+	const query = `WITH authorized AS (
+		SELECT u.id FROM users u JOIN enterprise_account_grants a ON a.user_id = u.id
+		WHERE u.id = $1 AND u.status = 'active' AND u.deleted_at IS NULL
+	), new_enterprise AS (
+		INSERT INTO enterprises (owner_user_id, name)
+		SELECT id, $2 FROM authorized
+		ON CONFLICT (owner_user_id) DO NOTHING RETURNING id
+	), membership AS (
+		INSERT INTO enterprise_members (enterprise_id, user_id, status)
+		SELECT id, $1, 'active' FROM new_enterprise RETURNING id
+	)
+	SELECT EXISTS (SELECT 1 FROM authorized), EXISTS (SELECT 1 FROM membership)`
+	var authorized, created bool
+	if err := scanSingleRow(ctx, r.sql, query, []any{userID, name}, &authorized, &created); err != nil {
+		return translatePersistenceError(err, nil, service.ErrEnterpriseMembership)
+	}
+	if !authorized {
+		return service.ErrEnterpriseAccount
+	}
+	if !created {
+		return service.ErrEnterpriseMembership
+	}
+	return nil
 }
 
 func (r *apiKeyRepository) CreateEnterpriseInvite(ctx context.Context, ownerID int64, email string) error {
 	const query = `WITH owned AS (
 		SELECT e.id FROM enterprises e JOIN users owner ON owner.id = e.owner_user_id
+		JOIN enterprise_account_grants a ON a.user_id = owner.id
 		WHERE e.owner_user_id = $1 AND owner.deleted_at IS NULL AND owner.status = 'active'
 	), target AS (
 		SELECT u.id FROM users u CROSS JOIN owned
@@ -120,6 +165,7 @@ func (r *apiKeyRepository) linkEnterpriseKey(ctx context.Context, exec sqlQueryE
 	JOIN enterprise_groups eg ON eg.enterprise_id = e.id AND eg.group_id = $3
 	JOIN groups g ON g.id = eg.group_id
 	JOIN users owner ON owner.id = e.owner_user_id
+	JOIN enterprise_account_grants a ON a.user_id = owner.id
 	JOIN users member ON member.id = m.user_id
 	WHERE m.user_id = $2 AND e.owner_user_id = $2
 	AND m.status = 'active' AND owner.status = 'active' AND owner.deleted_at IS NULL
@@ -197,6 +243,17 @@ func (r *apiKeyRepository) GetEnterpriseKeySecret(ctx context.Context, userID, k
 	return key, err
 }
 
+func (r *apiKeyRepository) ListReceivedEnterpriseKeys(ctx context.Context, userID int64) ([]service.EnterpriseSharedKey, error) {
+	return readSharedEnterpriseKeys(ctx, r.sql, userID, false)
+}
+
+func readSharedEnterpriseKeys(ctx context.Context, exec sqlQueryExecutor, userID int64, includeOwned bool) ([]service.EnterpriseSharedKey, error) {
+	const query = `SELECT k.id, k.name, g.name` + enterpriseSharedKeys + ` AND ($2 OR e.owner_user_id <> $1) ORDER BY k.id DESC`
+	return readEnterpriseRows(ctx, exec, query, []any{userID, includeOwned}, func(rows *sql.Rows, entry *service.EnterpriseSharedKey) error {
+		return rows.Scan(&entry.ID, &entry.Name, &entry.GroupName)
+	})
+}
+
 func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, before int64) (*service.EnterpriseDashboard, error) {
 	// A charge can settle between queries, so read the balance and ledger from one snapshot.
 	tx, err := r.client.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -210,6 +267,10 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 		Members: []service.EnterpriseMember{}, Groups: []service.EnterpriseGroup{},
 		Totals: []service.EnterpriseUsageTotal{}, Charges: []service.EnterpriseCharge{},
 		Invitations: []service.EnterpriseInvitation{}, Keys: []service.EnterpriseSharedKey{},
+	}
+	const account = `SELECT EXISTS (SELECT 1 FROM enterprise_account_grants WHERE user_id = $1)`
+	if err := scanSingleRow(ctx, query, account, []any{userID}, &dashboard.EnterpriseAccount); err != nil {
+		return nil, err
 	}
 	const overview = `SELECT e.id, e.owner_user_id, e.name, m.status, CASE WHEN e.owner_user_id = $1 THEN owner.balance END
 	FROM enterprise_members m JOIN enterprises e ON e.id = m.enterprise_id
@@ -248,10 +309,7 @@ func (r *apiKeyRepository) GetEnterpriseDashboard(ctx context.Context, userID, b
 		}
 	}
 	if info.Status == service.StatusActive {
-		const keys = `SELECT k.id, k.name, g.name` + enterpriseSharedKeys + ` AND e.id = $2 ORDER BY k.id DESC`
-		dashboard.Keys, err = readEnterpriseRows(ctx, query, keys, []any{userID, info.ID}, func(rows *sql.Rows, entry *service.EnterpriseSharedKey) error {
-			return rows.Scan(&entry.ID, &entry.Name, &entry.GroupName)
-		})
+		dashboard.Keys, err = readSharedEnterpriseKeys(ctx, query, userID, true)
 		if err != nil {
 			return nil, err
 		}

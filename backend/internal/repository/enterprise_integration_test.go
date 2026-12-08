@@ -25,6 +25,8 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	subscription := mustCreateGroup(t, client, &service.Group{
 		Name: uuid.NewString(), Platform: service.PlatformOpenAI, SubscriptionType: service.SubscriptionTypeSubscription,
 	})
+	require.ErrorIs(t, repo.CreateEnterprise(ctx, owner.ID, "Enterprise"), service.ErrEnterpriseAccount)
+	require.NoError(t, repo.SetEnterpriseAccount(ctx, owner.ID, true))
 	require.NoError(t, repo.CreateEnterprise(ctx, owner.ID, "Enterprise"))
 	require.ErrorIs(t, repo.SetEnterpriseGroup(ctx, owner.ID, subscription.ID, true), service.ErrEnterpriseAccess)
 	require.NoError(t, repo.SetEnterpriseGroup(ctx, owner.ID, group.ID, true))
@@ -47,6 +49,7 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 	require.NoError(t, repo.RespondToEnterpriseInvite(ctx, second.ID, secondInvite, false))
 	require.ErrorIs(t, repo.RespondToEnterpriseInvite(ctx, second.ID, secondInvite, true), service.ErrEnterpriseInvite)
 	require.NoError(t, repo.RespondToEnterpriseInvite(ctx, second.ID, invite(second), true))
+	require.NoError(t, repo.SetEnterpriseAccount(ctx, first.ID, true))
 	require.ErrorIs(t, repo.CreateEnterprise(ctx, first.ID, "Other"), service.ErrEnterpriseMembership)
 	require.ErrorIs(t, repo.SetEnterpriseGroup(ctx, first.ID, group.ID, false), service.ErrEnterpriseAccess)
 
@@ -66,6 +69,15 @@ func TestEnterpriseSharedBalanceMembershipAndLedger(t *testing.T) {
 		return key
 	}
 	firstKey, secondKey := createKey(), createKey()
+	sharedKeys, err := repo.ListReceivedEnterpriseKeys(ctx, first.ID)
+	require.NoError(t, err)
+	require.Len(t, sharedKeys, 2)
+	ownedKeys, err := repo.ListReceivedEnterpriseKeys(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Empty(t, ownedKeys)
+	require.NoError(t, repo.SetEnterpriseAccount(ctx, owner.ID, false))
+	require.ErrorIs(t, repo.CreateEnterpriseInvite(ctx, owner.ID, second.Email), service.ErrEnterpriseAccess)
+	require.ErrorIs(t, repo.Create(ctx, newKey(owner)), service.ErrEnterpriseAccess)
 	secret, err := repo.GetEnterpriseKeySecret(ctx, first.ID, firstKey.ID)
 	require.NoError(t, err)
 	require.Equal(t, firstKey.Key, secret)

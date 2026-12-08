@@ -1,5 +1,6 @@
 <template>
   <AppLayout>
+    <EnterpriseSharedKeys v-if="receivedEnterpriseKeys.length" :entries="receivedEnterpriseKeys" class="card mb-4 p-4" />
     <TablePageLayout>
       <template #filters>
         <div class="flex flex-col gap-3">
@@ -50,7 +51,7 @@
       <template #actions>
         <div class="flex justify-end gap-3">
           <button
-            @click="loadApiKeys"
+            @click="reloadKeysPage"
             :disabled="loading"
             class="btn btn-secondary"
             :title="t('common.refresh')"
@@ -1229,6 +1230,9 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import EnterpriseSharedKeys from '@/components/keys/EnterpriseSharedKeys.vue'
+import { enterpriseAPI, type EnterpriseSharedKey } from '@/api/enterprise'
+import { extractApiErrorMessage } from '@/utils/apiError'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -2107,9 +2111,25 @@ function formatResetTime(resetAt: string | null): string {
   return `${mins}m`
 }
 
+const receivedEnterpriseKeys = ref<EnterpriseSharedKey[]>([])
+
+async function loadReceivedEnterpriseKeys() {
+  try {
+    receivedEnterpriseKeys.value = await enterpriseAPI.receivedKeys()
+  } catch (cause) {
+    receivedEnterpriseKeys.value = []
+    appStore.showError(extractApiErrorMessage(cause, t('enterprise.error')))
+  }
+}
+
+function reloadKeysPage() {
+  void loadApiKeys()
+  void loadReceivedEnterpriseKeys()
+}
+
 onMounted(() => {
   loadSavedColumns()
-  loadApiKeys()
+  reloadKeysPage()
   loadGroups()
   loadUserGroupRates()
   loadPublicSettings()

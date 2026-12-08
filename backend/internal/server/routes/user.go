@@ -85,6 +85,7 @@ func RegisterUserRoutes(
 			enterprise.POST("", h.APIKey.CreateEnterprise)
 			enterprise.POST("/invites", h.APIKey.CreateEnterpriseInvite)
 			enterprise.POST("/invites/:id/respond", h.APIKey.RespondToEnterpriseInvite)
+			enterprise.GET("/keys", h.APIKey.ListReceivedEnterpriseKeys)
 			enterprise.GET("/keys/:id/secret", h.APIKey.EnterpriseKeySecret)
 			enterprise.PUT("/members/:id", h.APIKey.SetEnterpriseMemberStatus)
 			enterprise.PUT("/groups/:id", h.APIKey.SetEnterpriseGroup)

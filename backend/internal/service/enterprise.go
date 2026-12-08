@@ -13,6 +13,7 @@ import (
 var (
 	ErrEnterpriseUnavailable = infraerrors.Forbidden("ENTERPRISE_UNAVAILABLE", "Enterprise billing is unavailable")
 	ErrEnterpriseAccess      = infraerrors.Forbidden("ENTERPRISE_ACCESS_DENIED", "Enterprise access is not available")
+	ErrEnterpriseAccount     = infraerrors.Forbidden("ENTERPRISE_ACCOUNT_REQUIRED", "An administrator must enable enterprise account access")
 	ErrEnterpriseMembership  = infraerrors.Conflict("ENTERPRISE_MEMBERSHIP_EXISTS", "Account already belongs to an enterprise")
 	ErrEnterpriseInvite      = infraerrors.BadRequest("ENTERPRISE_INVALID_INVITE", "Invitation is invalid, expired, or intended for a different account")
 	ErrEnterpriseInvitee     = infraerrors.NotFound("ENTERPRISE_INVITEE_NOT_FOUND", "No active account matches this email")
@@ -70,24 +71,53 @@ type EnterpriseSharedKey struct {
 }
 
 type EnterpriseDashboard struct {
-	Enterprise  *EnterpriseInfo        `json:"enterprise"`
-	Members     []EnterpriseMember     `json:"members"`
-	Groups      []EnterpriseGroup      `json:"groups"`
-	Totals      []EnterpriseUsageTotal `json:"totals"`
-	Charges     []EnterpriseCharge     `json:"charges"`
-	Invitations []EnterpriseInvitation `json:"invitations"`
-	Keys        []EnterpriseSharedKey  `json:"keys"`
+	EnterpriseAccount bool                   `json:"enterprise_account"`
+	Enterprise        *EnterpriseInfo        `json:"enterprise"`
+	Members           []EnterpriseMember     `json:"members"`
+	Groups            []EnterpriseGroup      `json:"groups"`
+	Totals            []EnterpriseUsageTotal `json:"totals"`
+	Charges           []EnterpriseCharge     `json:"charges"`
+	Invitations       []EnterpriseInvitation `json:"invitations"`
+	Keys              []EnterpriseSharedKey  `json:"keys"`
 }
 
 type EnterpriseRepository interface {
+	GetEnterpriseAccount(context.Context, int64) (bool, error)
+	SetEnterpriseAccount(context.Context, int64, bool) error
 	CreateEnterprise(context.Context, int64, string) error
 	GetEnterpriseDashboard(context.Context, int64, int64) (*EnterpriseDashboard, error)
 	CreateEnterpriseInvite(context.Context, int64, string) error
 	RespondToEnterpriseInvite(context.Context, int64, int64, bool) error
 	GetEnterpriseKeySecret(context.Context, int64, int64) (string, error)
+	ListReceivedEnterpriseKeys(context.Context, int64) ([]EnterpriseSharedKey, error)
 	SetEnterpriseMemberStatus(context.Context, int64, int64, string) error
 	SetEnterpriseGroup(context.Context, int64, int64, bool) error
 	ResolveEnterprisePayer(context.Context, *APIKey) (*User, error)
+}
+
+func (s *APIKeyService) GetEnterpriseAccount(ctx context.Context, userID int64) (bool, error) {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return false, err
+	}
+	return repo.GetEnterpriseAccount(ctx, userID)
+}
+
+func (s *APIKeyService) SetEnterpriseAccount(ctx context.Context, userID int64, enabled bool) error {
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return err
+	}
+	return repo.SetEnterpriseAccount(ctx, userID, enabled)
+}
+
+func (s *APIKeyService) ListReceivedEnterpriseKeys(ctx context.Context, userID int64) ([]EnterpriseSharedKey, error) {
+	// The personal keys page is also available in simple mode.
+	repo, err := s.enterpriseRepository()
+	if err != nil {
+		return []EnterpriseSharedKey{}, nil
+	}
+	return repo.ListReceivedEnterpriseKeys(ctx, userID)
 }
 
 func (s *APIKeyService) enterpriseRepository() (EnterpriseRepository, error) {

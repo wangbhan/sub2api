@@ -1,6 +1,13 @@
 export default {
   enterprise: {
     title: 'Enterprise',
+    accountPermission: 'Enterprise account permission',
+    accountPermissionHint: 'Allows the user to create an enterprise, invite members, and issue its API keys.',
+    accountRequired: 'Ask an administrator to enable enterprise account access.',
+    accountGranted: 'Enterprise account access granted',
+    accountNotGranted: 'Enterprise account access not granted',
+    grantAccount: 'Grant access',
+    revokeAccount: 'Revoke access',
     create: 'Create enterprise',
     name: 'Enterprise name',
     join: 'Join enterprise',

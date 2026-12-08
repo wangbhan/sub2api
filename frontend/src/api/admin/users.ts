@@ -154,6 +154,16 @@ export async function update(id: number, updates: UpdateUserRequest): Promise<Ad
   return data
 }
 
+export async function getEnterpriseAccount(id: number): Promise<boolean> {
+  const { data } = await apiClient.get<{ enabled: boolean }>(`/admin/users/${id}/enterprise-account`)
+  return data.enabled
+}
+
+export async function setEnterpriseAccount(id: number, enabled: boolean): Promise<boolean> {
+  const { data } = await apiClient.put<{ enabled: boolean }>(`/admin/users/${id}/enterprise-account`, { enabled })
+  return data.enabled
+}
+
 /**
  * Delete user
  * @param id - User ID
@@ -433,6 +443,8 @@ export async function resetPlatformQuotaWindow(
 export const usersAPI = {
   list,
   getById,
+  getEnterpriseAccount,
+  setEnterpriseAccount,
   create,
   update,
   delete: deleteUser,

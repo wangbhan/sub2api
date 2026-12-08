@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"net/http"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -9,6 +10,43 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
+
+func (h *APIKeyHandler) AdminEnterpriseAccount(c *gin.Context) {
+	if c.GetString("auth_method") != "jwt" {
+		response.ErrorFrom(c, service.ErrEnterpriseAccess)
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.ErrorFrom(c, service.ErrEnterpriseInput)
+		return
+	}
+	var enabled bool
+	if c.Request.Method == http.MethodGet {
+		enabled, err = h.apiKeyService.GetEnterpriseAccount(c.Request.Context(), id)
+	} else {
+		var req struct {
+			Enabled *bool `json:"enabled" binding:"required"`
+		}
+		if c.ShouldBindJSON(&req) != nil {
+			response.ErrorFrom(c, service.ErrEnterpriseInput)
+			return
+		}
+		enabled = *req.Enabled
+		err = h.apiKeyService.SetEnterpriseAccount(c.Request.Context(), id, enabled)
+	}
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"enabled": enabled})
+}
+
+func (h *APIKeyHandler) ListReceivedEnterpriseKeys(c *gin.Context) {
+	withEnterpriseSubject(c, func(ctx context.Context, userID int64) (any, error) {
+		return h.apiKeyService.ListReceivedEnterpriseKeys(ctx, userID)
+	})
+}
 
 func (h *APIKeyHandler) EnterpriseDashboard(c *gin.Context) {
 	withEnterpriseSubject(c, func(ctx context.Context, userID int64) (any, error) {

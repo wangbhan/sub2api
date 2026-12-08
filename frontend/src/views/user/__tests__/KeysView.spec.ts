@@ -18,6 +18,7 @@ const {
   copyToClipboard,
   isCurrentStep,
   nextStep,
+  receivedKeys,
 } = vi.hoisted(() => ({
   listKeys: vi.fn(),
   updateKey: vi.fn(),
@@ -30,6 +31,7 @@ const {
   copyToClipboard: vi.fn(),
   isCurrentStep: vi.fn(),
   nextStep: vi.fn(),
+  receivedKeys: vi.fn(),
 }))
 
 const messages: Record<string, string> = {
@@ -76,6 +78,10 @@ vi.mock('@/api', () => ({
     getAvailable: getAvailableGroups,
     getUserGroupRates,
   },
+}))
+
+vi.mock('@/api/enterprise', () => ({
+  enterpriseAPI: { receivedKeys, revealKey: vi.fn() },
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -285,6 +291,7 @@ describe('user KeysView column settings', () => {
     copyToClipboard.mockReset()
     isCurrentStep.mockReset()
     nextStep.mockReset()
+    receivedKeys.mockReset().mockResolvedValue([])
 
     listKeys.mockResolvedValue({
       items: [createApiKey()],
@@ -298,6 +305,15 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('lists received enterprise keys separately from editable personal keys', async () => {
+    receivedKeys.mockResolvedValue([{ id: 22, name: 'Team credential', group_name: 'General models' }])
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('enterprise.sharedKeys')
+    expect(wrapper.text()).toContain('Team credential')
+    expect(wrapper.text()).toContain('test-key')
+    expect(listKeys).toHaveBeenCalled()
   })
 
   it.each([

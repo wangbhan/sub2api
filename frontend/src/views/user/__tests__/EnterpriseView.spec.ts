@@ -19,7 +19,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 
 const company = { id: 1, owner_user_id: 2, name: 'Team', status: 'active' } as const
 
 function makeDashboard(overrides: Partial<EnterpriseDashboard>): EnterpriseDashboard {
-  return { enterprise: null, members: [], groups: [], totals: [], charges: [], invitations: [], keys: [], ...overrides }
+  return { enterprise_account: false, enterprise: null, members: [], groups: [], totals: [], charges: [], invitations: [], keys: [], ...overrides }
 }
 
 function mountPage() {
@@ -54,6 +54,7 @@ describe('EnterpriseView', () => {
     const view = mountPage()
     await flushPromises()
     expect(view.text()).toContain('Team')
+    expect(view.find('#enterprise-name').exists()).toBe(false)
     expect(respondToInvite).not.toHaveBeenCalled()
     await view.findAll('button').find(button => button.text() === 'enterprise.join')!.trigger('click')
     await flushPromises()

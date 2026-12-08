@@ -20,12 +20,13 @@
       <p v-if="busy && !dashboard" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
 
       <div v-if="dashboard && !company" class="grid gap-6 sm:grid-cols-2">
-        <form class="space-y-3" @submit.prevent="run(async () => { await enterpriseAPI.create(enterpriseName.trim()); await load() })">
+        <form v-if="dashboard.enterprise_account" class="space-y-3" @submit.prevent="run(async () => { await enterpriseAPI.create(enterpriseName.trim()); await load() })">
           <h2 class="font-semibold">{{ t('enterprise.create') }}</h2>
           <label for="enterprise-name" class="input-label">{{ t('enterprise.name') }}</label>
           <input id="enterprise-name" v-model="enterpriseName" required maxlength="100" class="input" />
           <button :disabled="busy" class="btn btn-primary">{{ t('enterprise.create') }}</button>
         </form>
+        <p v-else class="text-sm text-gray-500">{{ t('enterprise.accountRequired') }}</p>
         <section v-if="dashboard.invitations.length" class="space-y-3">
           <h2 class="font-semibold">{{ t('enterprise.invitations') }}</h2>
           <ul class="divide-y divide-gray-200 dark:divide-dark-700">
@@ -51,7 +52,8 @@
 
         <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
           <h2 class="font-semibold">{{ t('enterprise.members') }}</h2>
-          <form class="flex flex-wrap items-end gap-2" @submit.prevent="sendInvite">
+          <p v-if="!dashboard.enterprise_account" class="text-sm text-gray-500">{{ t('enterprise.accountRequired') }}</p>
+          <form v-else class="flex flex-wrap items-end gap-2" @submit.prevent="sendInvite">
             <div class="w-full sm:max-w-xs">
               <label for="enterprise-email" class="input-label">{{ t('enterprise.inviteEmail') }}</label>
               <input id="enterprise-email" v-model="inviteEmail" type="email" required maxlength="255" class="input" />
@@ -82,7 +84,7 @@
           <p v-if="dashboard.groups.length === 0" class="text-sm text-gray-500">{{ t('enterprise.noGroups') }}</p>
         </section>
 
-        <section v-if="company.is_owner && company.status === 'active'" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+        <section v-if="company.is_owner && dashboard.enterprise_account && company.status === 'active'" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
           <div class="flex items-center justify-between gap-2">
             <h2 class="font-semibold">{{ t('enterprise.createKey') }}</h2>
             <RouterLink to="/keys" class="text-sm text-primary-600 dark:text-primary-400">{{ t('nav.apiKeys') }}</RouterLink>
@@ -104,26 +106,11 @@
           <p v-else class="text-sm text-gray-500">{{ t('enterprise.noGroups') }}</p>
         </section>
 
-        <section v-if="company.status === 'active'" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-          <h2 class="font-semibold">{{ t('enterprise.sharedKeys') }}</h2>
-          <ul v-if="dashboard.keys.length" class="divide-y divide-gray-200 dark:divide-dark-700">
-            <li v-for="key in dashboard.keys" :key="key.id" class="space-y-2 py-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="min-w-0 break-words text-sm">{{ key.name }} · {{ key.group_name }}</span>
-                <button class="btn btn-secondary" :disabled="busy" @click="toggleKey(key.id)">
-                  {{ t(revealedKey?.id === key.id ? 'enterprise.hideKey' : 'enterprise.revealKey') }}
-                </button>
-              </div>
-              <div v-if="revealedKey?.id === key.id" class="flex items-center gap-2">
-                <input :aria-label="t('enterprise.sharedKeys')" :value="revealedKey.value" readonly class="input font-mono" />
-                <button class="btn btn-secondary" :aria-label="t('common.copy')" @click="copyToClipboard(revealedKey.value)">
-                  <Icon name="copy" size="sm" />
-                </button>
-              </div>
-            </li>
-          </ul>
-          <p v-else class="text-sm text-gray-500">{{ t('enterprise.noSharedKeys') }}</p>
-        </section>
+        <EnterpriseSharedKeys
+          v-if="company.status === 'active'"
+          :entries="dashboard.keys"
+          class="border-t border-gray-200 pt-4 dark:border-dark-700"
+        />
 
         <section v-if="company.is_owner" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
           <h2 class="font-semibold">{{ t('enterprise.usage') }}</h2>
@@ -176,11 +163,10 @@ import { enterpriseAPI, type EnterpriseDashboard, type MemberStatus } from '@/ap
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { useClipboard } from '@/composables/useClipboard'
+import EnterpriseSharedKeys from '@/components/keys/EnterpriseSharedKeys.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t, locale } = useI18n()
-const { copyToClipboard } = useClipboard()
 const dashboard = ref<EnterpriseDashboard | null>(null)
 const company = computed(() => dashboard.value?.enterprise)
 const enabledGroups = computed(() => dashboard.value?.groups.filter((group) => group.enabled && group.eligible) ?? [])
@@ -193,7 +179,6 @@ const invitedEmail = ref('')
 const memberToRemove = ref<number | null>(null)
 const keyName = ref('')
 const keyGroup = ref<number | ''>('')
-const revealedKey = ref<{ id: number; value: string } | null>(null)
 const hasMore = ref(false)
 const moneyFormatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'USD', maximumFractionDigits: 8,
@@ -214,6 +199,7 @@ async function run(action: () => Promise<void>) {
   } catch (cause) {
     error.value = extractApiErrorMessage(cause, t('enterprise.error'), {
       ENTERPRISE_INVITEE_NOT_FOUND: t('enterprise.inviteeNotFound'),
+      ENTERPRISE_ACCOUNT_REQUIRED: t('enterprise.accountRequired'),
     })
   } finally {
     busy.value = false
@@ -221,7 +207,6 @@ async function run(action: () => Promise<void>) {
 }
 
 async function load(before = 0) {
-  revealedKey.value = null
   const data = await enterpriseAPI.dashboard(before)
   hasMore.value = data.charges.length === 50
   if (before && dashboard.value?.enterprise?.id === data.enterprise?.id) {
@@ -245,17 +230,6 @@ function respondToInvite(id: number, accept: boolean) {
   void run(async () => {
     await enterpriseAPI.respondToInvite(id, accept)
     await load()
-  })
-}
-
-function toggleKey(id: number) {
-  if (revealedKey.value?.id === id) {
-    revealedKey.value = null
-    return
-  }
-  void run(async () => {
-    revealedKey.value = null
-    revealedKey.value = { id, value: await enterpriseAPI.revealKey(id) }
   })
 }
 
